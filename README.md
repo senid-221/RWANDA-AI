@@ -52,7 +52,7 @@ Official references:
 
 The authenticated Modules workspace brings six HelloQoder capabilities into the existing Rwanda AI Studio account and navigation:
 
-- **MindMates** — Gemini emotional-support companion with cautious, non-diagnostic guidance and crisis-aware responses.
+- **MindMates** — Gemini emotional-support companion with cautious, non-diagnostic guidance and crisis-aware responses. Includes a per-account Neon knowledge base: documents are split into overlapping chunks and retrieved with PostgreSQL full-text search (RAG) to ground relevant replies. Add documents from the MindMates module; each account can only access its own sources.
 - **Glimmer** — Gemini task-planning agent. The original desktop automation code requires a local desktop runtime; the hosted module explicitly operates in planning-only mode until that separate trusted desktop agent is connected.
 - **BatchClip** — authenticated video upload and asset listing. Uploads are temporary on Render; video transcoding requires FFmpeg to be installed in the deployment image.
 - **CartService** — Neon-backed, per-user shopping carts and item management.

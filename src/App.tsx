@@ -38,6 +38,9 @@ export default function App() {
   });
   const [workspaceFiles, setWorkspaceFiles] = useState<string[]>(['main.ts', 'README.md']);
   const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [terminalCommand, setTerminalCommand] = useState('npm run build');
+  const [terminalOutput, setTerminalOutput] = useState('Isolated terminal ready when E2B_API_KEY is configured.');
+  const [runningCommand, setRunningCommand] = useState(false);
   useEffect(() => {
     fetch('/api/health').then(r => r.json()).then(data => setAiConfigured(Boolean(data.aiConfigured))).catch(() => setAiConfigured(false));
     fetch('/api/workspace', { headers: { 'x-workspace-id': workspaceId } }).then(r => r.json()).then(data => {
@@ -71,6 +74,20 @@ export default function App() {
     const data = await response.json();
     if (!response.ok) { setMessages(current => [...current, { role: 'assistant', text: data.error || 'Could not save file.' }]); return; }
     setMessages(current => [...current, { role: 'assistant', text: 'Saved ' + activeFile + ' to your workspace.' }]);
+  }
+
+  async function runTerminalCommand() {
+    const command = terminalCommand.trim();
+    if (!command || runningCommand) return;
+    setRunningCommand(true); setTerminalOutput('$ ' + command + '\nRunning in isolated E2B sandbox...');
+    try {
+      await saveWorkspaceFile();
+      const response = await fetch('/api/workspace/run', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-workspace-id': workspaceId }, body: JSON.stringify({ command }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Command failed.');
+      setTerminalOutput('$ ' + command + '\n' + (data.stdout || '') + (data.stderr ? '\n' + data.stderr : '') + '\nExit code: ' + data.exitCode + '\n' + data.sandbox);
+    } catch (error) { setTerminalOutput('$ ' + command + '\n' + (error instanceof Error ? error.message : 'Execution failed.')); }
+    finally { setRunningCommand(false); }
   }
 
   async function reviewProposal(proposalId: string, action: 'approve' | 'reject') {
@@ -133,7 +150,7 @@ export default function App() {
         <div className="editor-wrap">
           <div className="editor-heading"><div><span className="eyebrow">PROJECT WORKSPACE</span><h1>Build something meaningful<span>.</span></h1><p>Andika igitekerezo cyawe. Rwanda AI igufashe kugihindura product.</p></div><div className="editor-status"><span className="status-dot"/> Ready</div></div>
           <div className="code-window"><div className="code-toolbar"><div className="code-lang">{fileIcon}<span>{activeFile}</span><span className="code-badge">TypeScript</span></div><div className="code-tools"><button title="Save file" onClick={saveWorkspaceFile}><Save size={14}/></button><button title="AI edit" onClick={() => setPrompt("Review and improve " + activeFile + ". Propose changes for my approval.")}><WandSparkles size={14}/></button><button title="More"><MoreHorizontal size={15}/></button></div></div><Editor height="100%" language={activeFile.endsWith('.json') ? 'json' : 'typescript'} theme="vs-dark" value={code} onChange={v => setCode(v || '')} options={{ minimap:{enabled:false}, fontSize:13, lineHeight:22, fontFamily:"'JetBrains Mono', monospace", padding:{top:14}, scrollBeyondLastLine:false, automaticLayout:true, wordWrap:'on', roundedSelection:false, renderLineHighlight:'all', overviewRulerBorder:false, scrollbar:{verticalScrollbarSize:7,horizontalScrollbarSize:7} }}/></div>
-          <div className={`terminal ${showTerminal ? 'terminal-open' : 'terminal-closed'}`}><div className="terminal-head"><div><Terminal size={14}/><span>AGENT ACTIVITY</span><span className="terminal-muted">SAFE MODE</span></div><div><button onClick={() => setShowTerminal(!showTerminal)}>{showTerminal ? 'Hide' : 'Show'}</button><button><MoreHorizontal size={15}/></button></div></div>{showTerminal && <div className="terminal-content"><p><span className="term-green">➜</span> <span className="term-purple">rwanda-ai</span> npm run dev</p><p className="terminal-dim">Gemini Agent ready · file edits require your approval.</p><p><span className="term-green">➜</span> <span className="terminal-cursor">_</span></p></div>}</div>
+          <div className={`terminal ${showTerminal ? 'terminal-open' : 'terminal-closed'}`}><div className="terminal-head"><div><Terminal size={14}/><span>TERMINAL</span><span className="terminal-muted">E2B SANDBOX</span></div><div><button onClick={() => setShowTerminal(!showTerminal)}>{showTerminal ? 'Hide' : 'Show'}</button><button><MoreHorizontal size={15}/></button></div></div>{showTerminal && <div className="terminal-content"><pre className="terminal-output">{terminalOutput}</pre><form className="terminal-command" onSubmit={e => { e.preventDefault(); runTerminalCommand(); }}><span className="term-green">➜</span><input value={terminalCommand} onChange={e => setTerminalCommand(e.target.value)} placeholder="npm run build" aria-label="Terminal command"/><button type="submit" disabled={runningCommand}>{runningCommand ? 'Running…' : 'Run'}</button></form></div>}</div>
         </div>
       </main>
       <aside className="assistant-panel">

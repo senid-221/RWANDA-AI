@@ -6,14 +6,14 @@ import rateLimit from 'express-rate-limit';
 import { randomUUID } from 'node:crypto';
 import { resolve, posix } from 'node:path';
 import { Pool } from 'pg';
-import { Sandbox } from 'e2b';
+import Sandbox from 'e2b';
 
 type Workspace = Map<string, string>;
 type Proposal = { id: string; path: string; content: string; createdAt: string };
 const workspaces = new Map<string, Workspace>();
 const proposals = new Map<string, Map<string, Proposal>>();
 const db = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL.includes('neon.tech') ? { rejectUnauthorized: false } : undefined, max: 5 }) : null;
-const sandboxes = new Map<string, { sandbox: Sandbox; expiresAt: number }>();
+const sandboxes = new Map<string, { sandbox: InstanceType<typeof Sandbox>; expiresAt: number }>();
 let dbReady: Promise<void> | null = null;
 async function ensureDatabase() {
   if (!db) return;
@@ -137,7 +137,7 @@ app.post('/api/workspace/run', async (req, res) => {
   if (typeof command !== 'string' || !command.trim() || command.length > 240) return res.status(400).json({ error: 'Enter a command under 240 characters.' });
   if (!process.env.E2B_API_KEY) return res.status(503).json({ error: 'Isolated terminal is not configured. Add E2B_API_KEY on Render.', code: 'E2B_NOT_CONFIGURED' });
   const normalized = command.trim();
-  const allowed = /^(npm install|npm ci|npm run (build|test|lint|dev)|npm test|node [\\w./-]+|python3? [\\w./-]+|pwd|ls|ls -la|whoami|python3? --version|node --version|npm --version)(\\s+--?[\\w./=@:-]+)*$/;
+  const allowed = /^(npm install|npm install [a-zA-Z0-9@._/-]+|npm ci|npm run (build|test|lint)|npm test|pip install [a-zA-Z0-9._-]+|node [\\w./-]+|python3? [\\w./-]+|pwd|ls|ls -la|whoami|python3? --version|node --version|npm --version)(\\s+--?[\\w./=@:-]+)*$/;
   if (!allowed.test(normalized) || /[;&|<>$]/.test(normalized)) return res.status(400).json({ error: 'Command not allowed. Supported: npm install, npm run build/test/lint/dev, node file.js, python file.py, ls, pwd and version checks.' });
   try {
     let entry = sandboxes.get(id);

@@ -16,7 +16,6 @@ import pyautogui
 import pyperclip
 from dotenv import load_dotenv
 from openai import OpenAI
-from PIL import Image
 
 load_dotenv()
 pyautogui.FAILSAFE = True
@@ -102,7 +101,7 @@ class GlimmerWindowsAgent:
 
     @staticmethod
     def _approve(description: str) -> bool:
-        answer = input(f"\\nLocal approval required: {description}\\nType YES to continue: ")
+        answer = input(f"\nLocal approval required: {description}\nType YES to continue: ")
         return answer.strip() == "YES"
 
     def execute(self, action: ModelAction) -> tuple[bool, str]:
@@ -149,8 +148,8 @@ class GlimmerWindowsAgent:
             if not self._approve(f"Press key or shortcut: {key_name}"):
                 return False, "Keyboard action cancelled by the local operator."
             keys = [part.strip().lower() for part in key_name.split("+")]
-            allowed_keys = {"ctrl", "alt", "shift", "win", "enter", "tab", "esc", "escape", "space", "backspace", "delete", "home", "end", "up", "down", "left", "right", "pageup", "pagedown", "c", "v", "a", "s", "w", "f", "t", "r"}
-            if any(key not in allowed_keys for key in keys):
+            allowed_keys = {"ctrl", "alt", "shift", "win", "enter", "tab", "esc", "escape", "space", "backspace", "delete", "home", "end", "up", "down", "left", "right", "pageup", "pagedown"}
+            if any(key not in allowed_keys and not re.fullmatch(r"(?:[a-z0-9]|f(?:[1-9]|1[0-2]))", key) for key in keys):
                 raise ValueError("Key shortcut contains an unsupported key.")
             if len(keys) == 1:
                 pyautogui.press(keys[0])

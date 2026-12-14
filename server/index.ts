@@ -213,7 +213,8 @@ app.post('/api/modules/mindmates/chat',async(req,res)=>{
       'If the user may be in immediate danger or expresses self-harm/suicide intent, prioritize immediate safety: encourage contacting local emergency services, going to the nearest hospital, and reaching a trusted person now. Ask whether they are in immediate danger. Do not provide unsupported hotline numbers.',
       'Never replace professional mental-health care. Do not claim memory across sessions unless supplied in the current request.'
     ].join('\n'));
-    await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'mindmates','user',message,randomUUID(),'assistant',reply]);\n    return res.json({reply,provider:'Gemini'});
+    await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'mindmates','user',message,randomUUID(),'assistant',reply]);
+    return res.json({reply,provider:'Gemini'});
   }catch(e){return res.status(502).json({error:e instanceof Error?e.message:'MindMates request failed.'});}
 });
 app.post('/api/modules/glimmer/chat',async(req,res)=>{
@@ -227,7 +228,8 @@ app.post('/api/modules/glimmer/chat',async(req,res)=>{
       'This hosted module is planning-only: it cannot see the user desktop, capture screenshots, click controls, or run local GUI automation. Never claim to have performed such actions.',
       'Offer a safe execution checklist and state what integrations would be needed.'
     ].join('\n'));
-    await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'glimmer','user',message,randomUUID(),'assistant',reply]);\n    return res.json({reply,mode:'planning-only',provider:'Gemini'});
+    await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'glimmer','user',message,randomUUID(),'assistant',reply]);
+    return res.json({reply,mode:'planning-only',provider:'Gemini'});
   }catch(e){return res.status(502).json({error:e instanceof Error?e.message:'Glimmer request failed.'});}
 });
 app.get('/api/modules/cart',async(req,res)=>{

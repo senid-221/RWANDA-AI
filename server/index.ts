@@ -33,6 +33,7 @@ async function hydrateWorkspace(workspaceId: string) {
   else { const workspace = getWorkspace(workspaceId); for (const [path, content] of workspace) await persistFile(workspaceId, path, content); }
 }
 
+const app = express();
 function cookieValue(req: express.Request, name: string): string | null {
   const raw = req.headers.cookie || '';
   const part = raw.split(';').map(v => v.trim()).find(v => v.startsWith(name + '='));
@@ -139,7 +140,7 @@ function safePath(input: unknown): string {
   return normalized;
 }
 
-const app = express();
+
 const port = Number(process.env.PORT || 3001);
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map(value => value.trim());
 app.disable('x-powered-by');

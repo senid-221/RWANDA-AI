@@ -13,3 +13,5 @@
 .proposal-actions button{border:1px solid #7256a6;border-radius:5px;padding:6px 8px;background:#7049b8;color:#fff;font:9px 'DM Sans',sans-serif;cursor:pointer}
 .proposal-actions button+button{background:transparent;border-color:#514866;color:#c0b8d5}
 .proposal-actions button:hover{filter:brightness(1.15)}
+
+.terminal-output{white-space:pre-wrap;overflow-wrap:anywhere;max-height:145px;overflow:auto;margin:0 0 10px;color:#c9c3df;font:10px/1.6 'JetBrains Mono',monospace}.terminal-command{display:flex;align-items:center;gap:8px;border-top:1px solid #30294d;padding-top:8px}.terminal-command input{flex:1;min-width:0;background:#151229;border:1px solid #393151;border-radius:5px;color:#e8e1ff;padding:7px 8px;font:10px 'JetBrains Mono',monospace;outline:none}.terminal-command button{border:1px solid #7356b0;background:#6541a7;color:white;border-radius:5px;padding:6px 12px;font:10px 'DM Sans',sans-serif;cursor:pointer}.terminal-command button:disabled{opacity:.55;cursor:wait}

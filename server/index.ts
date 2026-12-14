@@ -315,21 +315,53 @@ async function retrieveMindmatesKnowledge(userId:string,question:string){
   const fallback=await db!.query('SELECT title,content,0 AS score FROM mindmates_knowledge WHERE user_id=$1 AND content ILIKE $2 ORDER BY created_at DESC LIMIT 3',[userId,'%'+keyword+'%']);
   return fallback.rows;
 }
+function detectMindmatesCrisis(message:string): {crisis:boolean; intent:string|null} {
+  const text=message.toLocaleLowerCase();
+  const patterns=[
+    /\\b(suicide|suicidal|kill myself|end my life|want to die|wish i was dead|self[- ]?harm|hurt myself|cut myself)\\b/i,
+    /\\b(kwiyahura|kwiyica|kwica|kwangiza umubiri wanjye|kwikomeretsa|ndashaka gupfa|sinshaka kubaho|ndambiwe kubaho)\\b/i,
+    /(me suicider|mettre fin à mes jours|me faire du mal|je veux mourir|envie de mourir)/i,
+    /(自杀|不想活|结束生命|活不下去|想死|自残|伤害自己|杀人)/
+  ];
+  if(patterns.some(pattern=>pattern.test(text))) return {crisis:true,intent:'self_harm_or_immediate_danger'};
+  if(/\\b(hurt|kill|attack) (someone|him|her|them)\\b|\\bkwica umuntu\\b|\\bblesser quelqu'un\\b/i.test(text)) return {crisis:true,intent:'harm_to_others'};
+  return {crisis:false,intent:null};
+}
+const MINDMATES_SYSTEM_PROMPT = [
+  'You are MindMates, a warm, empathetic emotional-support companion.',
+  'Match the language used by the user, especially Kinyarwanda, English, or French.',
+  'Validate feelings before offering guidance. Listen actively, summarize briefly, and use gentle CBT-inspired questions rather than lecturing.',
+  'Keep mobile-friendly answers concise and broken into short paragraphs.',
+  'Never diagnose, prescribe medication, claim to be a licensed clinician, or replace professional care.',
+  'Do not assume or invent personal facts. Use the supplied conversation history only to maintain context.',
+  'Use retrieved knowledge only when relevant and never fabricate citations or facts.',
+  'If a user may be in crisis, prioritize immediate safety over ordinary counseling. Encourage them to move near a trusted person, contact local emergency services, or go to the nearest hospital. Ask if they are in immediate danger. Do not invent hotline numbers.'
+].join('\\n');
 app.post('/api/modules/mindmates/chat',async(req,res)=>{
   try {
     const user=await moduleUser(req,res);if(!user)return;
     const message=req.body?.message;
     if(typeof message!=='string'||!message.trim()||message.length>8000)return res.status(400).json({error:'Message must be between 1 and 8,000 characters.'});
-    const knowledge=await retrieveMindmatesKnowledge(user.id,message);
-    const context=knowledge.length?'\n\nRelevant user knowledge (use only if relevant; distinguish supplied facts from general guidance):\n'+knowledge.map((item:any)=>'['+item.title+']\n'+item.content).join('\n\n'):'\n\nNo matching personal knowledge documents were found.';
-    const reply=await moduleGeminiReply(message+context,[
-      'You are MindMates, a warm and careful emotional-support companion. Match the user language, including Kinyarwanda, English, or French.',
-      'Listen empathetically, keep answers concise, and use gentle CBT-inspired reflection without diagnosing, prescribing, or claiming to be a licensed therapist.',
-      'If the user may be in immediate danger or expresses self-harm/suicide intent, prioritize immediate safety: encourage contacting local emergency services, going to the nearest hospital, and reaching a trusted person now. Ask whether they are in immediate danger. Do not provide unsupported hotline numbers.',
-      'Never replace professional mental-health care. Do not claim memory across sessions unless supplied in the current request.'
-    ].join('\n'));
+    const crisis=detectMindmatesCrisis(message);
+    const recent=await db!.query("SELECT role,content FROM module_chat_messages WHERE user_id=$1 AND module='mindmates' ORDER BY created_at DESC LIMIT 12",[user.id]);
+    const history=recent.rows.reverse().map((item:any)=>({role:item.role,content:item.content}));
+    let reply:string;
+    if(crisis.crisis){
+      const isKinyarwanda=/kwiyahura|kwiyica|ndashaka gupfa|sinshaka kubaho|kwikomeretsa/i.test(message);
+      const isFrench=/suicider|mourir|me faire du mal|mettre fin à mes jours/i.test(message);
+      reply=isKinyarwanda
+        ? 'Mbabajwe n’uko uri kunyura muri ibi bihe bikomeye. Umutekano wawe ni ingenzi. **Niba ushobora kwigirira nabi cyangwa ukaba uri mu kaga ako kanya, jya ahari umuntu wizeye, mubwire uko umeze, hamagara ubutabazi bwihutirwa cyangwa ujye ku bitaro bikwegereye ubu.** Ntugume wenyine. Ese muri aka kanya uri mu kaga cyangwa ufite umugambi wo kwigirira nabi?'
+        : isFrench
+        ? 'Je suis désolé que vous traversiez une telle douleur. Votre sécurité est la priorité. **Si vous risquez de vous faire du mal maintenant, rapprochez-vous immédiatement d’une personne de confiance, contactez les services d’urgence locaux ou rendez-vous aux urgences d’un hôpital. Ne restez pas seul(e).** Êtes-vous en danger immédiat en ce moment ?'
+        : 'I’m really sorry you’re facing this. Your safety comes first. **If you might hurt yourself or someone else now, move near a trusted person, tell them what is happening, contact local emergency services, or go to the nearest hospital immediately. Please do not stay alone.** Are you in immediate danger right now?';
+    } else {
+      const knowledge=await retrieveMindmatesKnowledge(user.id,message);
+      const context=knowledge.length?'\\n\\nRelevant user-provided knowledge (use only if relevant):\\n'+knowledge.map((item:any)=>'['+item.title+']\\n'+item.content).join('\\n\\n'):'';
+      const conversation=history.length?'\\n\\nRecent conversation history (oldest first):\\n'+history.map((item:any)=>item.role.toUpperCase()+': '+item.content).join('\\n'):'';
+      reply=await moduleGeminiReply('Conversation context:'+conversation+'\\n\\nCurrent user message: '+message+context,MINDMATES_SYSTEM_PROMPT);
+    }
     await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'mindmates','user',message,randomUUID(),'assistant',reply]);
-    return res.json({reply,provider:'Gemini'});
+    return res.json({reply,provider:crisis.crisis?'MindMates safety protocol':'Gemini',isCrisis:crisis.crisis,intent:crisis.intent});
   }catch(e){return res.status(502).json({error:e instanceof Error?e.message:'MindMates request failed.'});}
 });
 app.post('/api/modules/glimmer/chat',async(req,res)=>{

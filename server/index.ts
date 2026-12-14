@@ -379,7 +379,8 @@ app.post('/api/modules/mindmates/chat',async(req,res)=>{
     const message=req.body?.message;
     if(typeof message!=='string'||!message.trim()||message.length>8000)return res.status(400).json({error:'Message must be between 1 and 8,000 characters.'});
     const crisis=detectMindmatesCrisis(message);
-    const durableMemories=crisis.crisis?[]:await retrieveMindmatesMemories(user.id,message);\n    const memoryContext=durableMemories.length?'\n\nRelevant remembered context (may be incomplete; do not assume it is current):\n'+durableMemories.map((item:any)=>'['+item.memory_type+'] '+item.content).join('\n'):'';
+    const durableMemories=crisis.crisis?[]:await retrieveMindmatesMemories(user.id,message);
+    const memoryContext=durableMemories.length?'\n\nRelevant remembered context (may be incomplete; do not assume it is current):\n'+durableMemories.map((item:any)=>'['+item.memory_type+'] '+item.content).join('\n'):'';
     const recent=await db!.query("SELECT role,content FROM module_chat_messages WHERE user_id=$1 AND module='mindmates' ORDER BY created_at DESC LIMIT 12",[user.id]);
     const history=recent.rows.reverse().map((item:any)=>({role:item.role,content:item.content}));
     let reply:string;

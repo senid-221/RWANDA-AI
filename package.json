@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"vite --host 0.0.0.0\" \"tsx watch server/index.ts\"",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && tsc -p tsconfig.server.json && vite build",
     "start": "tsx server/index.ts",
     "start:frontend": "vite preview --host 0.0.0.0",
     "preview": "vite preview --host 0.0.0.0"
@@ -30,6 +30,7 @@
     "concurrently": "^9.1.2",
     "tsx": "^4.19.2",
     "typescript": "~5.6.2",
-    "vite": "^6.0.7"
+    "vite": "^6.0.7",
+    "@types/node": "^22.10.2"
   }
 }

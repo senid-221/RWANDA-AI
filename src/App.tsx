@@ -25,7 +25,11 @@ export default function App() {
     { role: 'assistant', text: 'Muraho! Ndi Rwanda AI Assistant. Nshobora kugufasha gutegura project, kwandika code, gusobanura errors no kubaka APIs. Tubwire icyo ushaka gukora.' },
   ]);
   const [notice, setNotice] = useState(true);
-  const [mobileNav, setMobileNav] = useState(false);\n  const [sending, setSending] = useState(false);\n  const [aiConfigured, setAiConfigured] = useState(false);\n  useEffect(() => { fetch('/api/health').then(r => r.json()).then(data => setAiConfigured(Boolean(data.aiConfigured))).catch(() => setAiConfigured(false)); }, []);
+  const [mobileNav, setMobileNav] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [aiConfigured, setAiConfigured] = useState(false);
+  const [interactionId, setInteractionId] = useState<string | null>(null);
+  useEffect(() => { fetch('/api/health').then(r => r.json()).then(data => setAiConfigured(Boolean(data.aiConfigured))).catch(() => setAiConfigured(false)); }, []);
   const fileIcon = useMemo(() => activeFile.endsWith('.json') ? <FileJson size={14}/> : <FileCode2 size={14}/>, [activeFile]);
 
   async function sendMessage() {
@@ -44,6 +48,7 @@ export default function App() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'AI request failed.');
       setMessages(current => [...current, { role: 'assistant', text: data.reply }]);
+      if (data.interactionId) setInteractionId(data.interactionId);
       setAiConfigured(true);
     } catch (error) {
       setMessages(current => [...current, { role: 'assistant', text: error instanceof Error ? error.message : 'AI ntibashije gusubiza. Ongera ugerageze.' }]);

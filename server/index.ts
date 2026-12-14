@@ -86,6 +86,16 @@ app.get('/api/workspace/file', (req, res) => {
     return res.json({ path, content });
   } catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid file path.' }); }
 });
+app.put('/api/workspace/file', (req, res) => {
+  const id = (req as express.Request & { workspaceId: string }).workspaceId;
+  try {
+    const path = safePath(req.body?.path);
+    if (typeof req.body?.content !== 'string' || req.body.content.length > MAX_FILE_CHARS) return res.status(400).json({ error: 'File content must be text under 64,000 characters.' });
+    if (!getWorkspace(id).has(path)) return res.status(404).json({ error: 'File not found. Create it first.' });
+    getWorkspace(id).set(path, req.body.content);
+    return res.json({ saved: true, path });
+  } catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid file content.' }); }
+});
 app.post('/api/workspace/approve', (req, res) => {
   const id = (req as express.Request & { workspaceId: string }).workspaceId;
   const proposalId = req.body?.proposalId;

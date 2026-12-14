@@ -23,7 +23,7 @@ const sandboxes = new Map<string, { sandbox: InstanceType<typeof Sandbox>; expir
 let dbReady: Promise<void> | null = null;
 async function ensureDatabase() {
   if (!db) return;
-  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path)); CREATE TABLE IF NOT EXISTS module_carts (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS module_cart_items (id UUID PRIMARY KEY, cart_id UUID NOT NULL REFERENCES module_carts(id) ON DELETE CASCADE, product_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price NUMERIC(12,2) NOT NULL CHECK(unit_price > 0), added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(cart_id, product_id)); CREATE TABLE IF NOT EXISTS module_assets (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, filename TEXT NOT NULL, stored_path TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'uploaded', output_path TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_assets_user_idx ON module_assets(user_id, created_at DESC); CREATE TABLE IF NOT EXISTS module_chat_messages (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, module TEXT NOT NULL CHECK(module IN ('mindmates','glimmer')), role TEXT NOT NULL CHECK(role IN ('user','assistant')), content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_chat_history_idx ON module_chat_messages(user_id,module,created_at); CREATE TABLE IF NOT EXISTS mindmates_knowledge (id UUID PRIMARY KEY, document_id UUID NOT NULL, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, title TEXT NOT NULL, chunk_index INTEGER NOT NULL, content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS mindmates_knowledge_user_idx ON mindmates_knowledge(user_id,document_id); CREATE INDEX IF NOT EXISTS mindmates_knowledge_search_idx ON mindmates_knowledge USING GIN (to_tsvector('simple', content)); try { await db.query('CREATE EXTENSION IF NOT EXISTS vector'); await db.query('ALTER TABLE mindmates_knowledge ADD COLUMN IF NOT EXISTS embedding vector(768)'); await db.query('CREATE INDEX IF NOT EXISTS mindmates_knowledge_embedding_idx ON mindmates_knowledge USING hnsw (embedding vector_cosine_ops)'); mindmatesVectorReady=true; } catch (error) { console.warn('MindMates vector search unavailable; using full-text retrieval:', error instanceof Error ? error.message : 'unknown'); }"); })();
+  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path)); CREATE TABLE IF NOT EXISTS module_carts (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS module_cart_items (id UUID PRIMARY KEY, cart_id UUID NOT NULL REFERENCES module_carts(id) ON DELETE CASCADE, product_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price NUMERIC(12,2) NOT NULL CHECK(unit_price > 0), added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(cart_id, product_id)); CREATE TABLE IF NOT EXISTS module_assets (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, filename TEXT NOT NULL, stored_path TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'uploaded', output_path TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_assets_user_idx ON module_assets(user_id, created_at DESC); CREATE TABLE IF NOT EXISTS module_chat_messages (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, module TEXT NOT NULL CHECK(module IN ('mindmates','glimmer')), role TEXT NOT NULL CHECK(role IN ('user','assistant')), content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_chat_history_idx ON module_chat_messages(user_id,module,created_at); CREATE TABLE IF NOT EXISTS mindmates_memories (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, memory_type TEXT NOT NULL CHECK(memory_type IN ('emotion','event','concern','relationship','coping','goal','insight','summary')), content TEXT NOT NULL, importance REAL NOT NULL DEFAULT 0.5 CHECK(importance >= 0 AND importance <= 1), emotion_valence REAL CHECK(emotion_valence >= -1 AND emotion_valence <= 1), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_accessed TIMESTAMPTZ NOT NULL DEFAULT NOW(), access_count INTEGER NOT NULL DEFAULT 0); CREATE INDEX IF NOT EXISTS mindmates_memories_user_idx ON mindmates_memories(user_id,importance DESC,last_accessed DESC); CREATE INDEX IF NOT EXISTS mindmates_memories_search_idx ON mindmates_memories USING GIN (to_tsvector('simple', content)); CREATE TABLE IF NOT EXISTS mindmates_knowledge (id UUID PRIMARY KEY, document_id UUID NOT NULL, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, title TEXT NOT NULL, chunk_index INTEGER NOT NULL, content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS mindmates_knowledge_user_idx ON mindmates_knowledge(user_id,document_id); CREATE INDEX IF NOT EXISTS mindmates_knowledge_search_idx ON mindmates_knowledge USING GIN (to_tsvector('simple', content)); try { await db.query('CREATE EXTENSION IF NOT EXISTS vector'); await db.query('ALTER TABLE mindmates_knowledge ADD COLUMN IF NOT EXISTS embedding vector(768)'); await db.query('CREATE INDEX IF NOT EXISTS mindmates_knowledge_embedding_idx ON mindmates_knowledge USING hnsw (embedding vector_cosine_ops)'); await db.query('ALTER TABLE mindmates_memories ADD COLUMN IF NOT EXISTS embedding vector(768)'); await db.query('CREATE INDEX IF NOT EXISTS mindmates_memories_embedding_idx ON mindmates_memories USING hnsw (embedding vector_cosine_ops)'); mindmatesVectorReady=true; } catch (error) { console.warn('MindMates vector search unavailable; using full-text retrieval:', error instanceof Error ? error.message : 'unknown'); }"); })();
   await dbReady;
 }
 async function persistFile(workspaceId: string, path: string, content: string) {
@@ -213,7 +213,43 @@ async function moduleGeminiReply(message: string, systemInstruction: string) {
   const output=[...(data.steps||[])].reverse().find((step:any)=>step.type==='model_output');
   return output?.content?.filter((part:any)=>part.type==='text').map((part:any)=>part.text||'').join('\n') || 'Nta gisubizo cyabonetse.';
 }
-app.get('/api/modules/mindmates/knowledge',async(req,res)=>{
+type MindmatesMemoryType = 'emotion'|'event'|'concern'|'relationship'|'coping'|'goal'|'insight'|'summary';
+async function saveMindmatesMemory(userId:string,type:MindmatesMemoryType,content:string,importance:number,valence:number|null=null){
+  const clean=content.trim().slice(0,500); if(!clean)return;
+  const embedding=await embedMindmatesText(clean);
+  if(embedding&&mindmatesVectorReady) await db!.query('INSERT INTO mindmates_memories(id,user_id,memory_type,content,importance,emotion_valence,embedding) VALUES($1,$2,$3,$4,$5,$6,$7::vector)',[randomUUID(),userId,type,clean,Math.max(0,Math.min(1,importance)),valence,'['+embedding.join(',')+']']);
+  else await db!.query('INSERT INTO mindmates_memories(id,user_id,memory_type,content,importance,emotion_valence) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),userId,type,clean,Math.max(0,Math.min(1,importance)),valence]);
+}
+async function extractMindmatesMemories(userId:string,userMessage:string,assistantMessage:string){
+  if(userMessage.trim().length<10)return 0;
+  const prompt='Extract only durable facts explicitly stated by the user as JSON: {"memories":[{"type":"emotion|event|concern|relationship|coping|goal|insight","content":"brief third-person statement","importance":0.5,"emotion_valence":-0.5}]}. Max 3. Do not infer diagnoses or unstated sensitive facts. Return {"memories":[]} if nothing durable is present.\\nUSER: '+userMessage.slice(0,3500)+'\\nASSISTANT: '+assistantMessage.slice(0,2500);
+  try{
+    const raw=await moduleGeminiReply(prompt,'You extract durable conversation memories for MindMates. Output valid JSON only. Never invent facts.');
+    const clean=raw.trim().replace(/^\`\`\`(?:json)?/i,'').replace(/\`\`\`$/,'').trim();
+    const parsed=JSON.parse(clean); const items=Array.isArray(parsed.memories)?parsed.memories.slice(0,3):[]; let count=0;
+    for(const item of items){
+      const allowed=['emotion','event','concern','relationship','coping','goal','insight'];
+      if(!allowed.includes(item.type)||typeof item.content!=='string'||!item.content.trim())continue;
+      const importance=Number(item.importance), valence=item.emotion_valence==null?null:Number(item.emotion_valence);
+      await saveMindmatesMemory(userId,item.type,item.content,Number.isFinite(importance)?importance:0.5,valence!==null&&Number.isFinite(valence)?Math.max(-1,Math.min(1,valence)):null); count++;
+    }
+    return count;
+  }catch(error){console.warn('MindMates memory extraction skipped:',error instanceof Error?error.message:'unknown');return 0;}
+}
+async function retrieveMindmatesMemories(userId:string,query:string){
+  if(mindmatesVectorReady){
+    const embedding=await embedMindmatesText(query);
+    if(embedding){
+      const found=await db!.query('SELECT id,memory_type,content,importance,1-(embedding <=> $2::vector) AS score FROM mindmates_memories WHERE user_id=$1 AND importance >= 0.3 AND embedding IS NOT NULL ORDER BY embedding <=> $2::vector LIMIT 5',[userId,'['+embedding.join(',')+']']);
+      if(found.rows.length){await db!.query('UPDATE mindmates_memories SET last_accessed=NOW(),access_count=access_count+1 WHERE user_id=$1 AND id=ANY($2::uuid[])',[userId,found.rows.map((row:any)=>row.id)]);return found.rows;}
+    }
+  }
+  const terms=query.toLowerCase().split(/[^\\p{L}\\p{N}]+/u).filter((word:string)=>word.length>1).slice(0,6);
+  if(!terms.length)return [];
+  const condition=terms.map((_:string,index:number)=>'content ILIKE $'+(index+2)).join(' OR ');
+  return (await db!.query('SELECT id,memory_type,content,importance,0 AS score FROM mindmates_memories WHERE user_id=$1 AND importance >= 0.3 AND ('+condition+') ORDER BY importance DESC,last_accessed DESC LIMIT 5',[userId,...terms.map((word:string)=>'%'+word+'%')])).rows;
+}
+\napp.get('/api/modules/mindmates/knowledge',async(req,res)=>{
   try{
     const user=await moduleUser(req,res);if(!user)return;
     const r=await db!.query('SELECT document_id AS id,title,COUNT(*)::int AS chunks,MIN(created_at) AS created_at FROM mindmates_knowledge WHERE user_id=$1 GROUP BY document_id,title ORDER BY MIN(created_at) DESC LIMIT 100',[user.id]);
@@ -342,7 +378,7 @@ app.post('/api/modules/mindmates/chat',async(req,res)=>{
     const user=await moduleUser(req,res);if(!user)return;
     const message=req.body?.message;
     if(typeof message!=='string'||!message.trim()||message.length>8000)return res.status(400).json({error:'Message must be between 1 and 8,000 characters.'});
-    const crisis=detectMindmatesCrisis(message);
+    const crisis=detectMindmatesCrisis(message);\n    const durableMemories=crisis.crisis?[]:await retrieveMindmatesMemories(user.id,message);\n    const memoryContext=durableMemories.length?'\\n\\nRelevant remembered context (may be incomplete; do not assume it is current):\\n'+durableMemories.map((item:any)=>'['+item.memory_type+'] '+item.content).join('\\n'):'';
     const recent=await db!.query("SELECT role,content FROM module_chat_messages WHERE user_id=$1 AND module='mindmates' ORDER BY created_at DESC LIMIT 12",[user.id]);
     const history=recent.rows.reverse().map((item:any)=>({role:item.role,content:item.content}));
     let reply:string;
@@ -358,13 +394,33 @@ app.post('/api/modules/mindmates/chat',async(req,res)=>{
       const knowledge=await retrieveMindmatesKnowledge(user.id,message);
       const context=knowledge.length?'\n\nRelevant user-provided knowledge (use only if relevant):\n'+knowledge.map((item:any)=>'['+item.title+']\n'+item.content).join('\n\n'):'';
       const conversation=history.length?'\n\nRecent conversation history (oldest first):\n'+history.map((item:any)=>item.role.toUpperCase()+': '+item.content).join('\n'):'';
-      reply=await moduleGeminiReply('Conversation context:'+conversation+'\n\nCurrent user message: '+message+context,MINDMATES_SYSTEM_PROMPT);
+      reply=await moduleGeminiReply('Conversation context:'+conversation+memoryContext+'\n\nCurrent user message: '+message+context,MINDMATES_SYSTEM_PROMPT);
     }
-    await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'mindmates','user',message,randomUUID(),'assistant',reply]);
-    return res.json({reply,provider:crisis.crisis?'MindMates safety protocol':'Gemini',isCrisis:crisis.crisis,intent:crisis.intent});
+    await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'mindmates','user',message,randomUUID(),'assistant',reply]);\n    const memoriesCreated=crisis.crisis?0:await extractMindmatesMemories(user.id,message,reply);
+    return res.json({reply,provider:crisis.crisis?'MindMates safety protocol':'Gemini',isCrisis:crisis.crisis,intent:crisis.intent,memoriesCreated});
   }catch(e){return res.status(502).json({error:e instanceof Error?e.message:'MindMates request failed.'});}
 });
-app.post('/api/modules/glimmer/chat',async(req,res)=>{
+app.get('/api/modules/mindmates/memory',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;
+    const stats=await db!.query("SELECT COUNT(*)::int AS total,COUNT(*) FILTER(WHERE memory_type='emotion')::int AS emotions,COUNT(*) FILTER(WHERE memory_type='event')::int AS events,COUNT(*) FILTER(WHERE memory_type='concern')::int AS concerns,COUNT(*) FILTER(WHERE memory_type='summary')::int AS summaries FROM mindmates_memories WHERE user_id=$1",[user.id]);
+    const memories=await db!.query('SELECT id,memory_type,content,importance,created_at FROM mindmates_memories WHERE user_id=$1 ORDER BY importance DESC,last_accessed DESC LIMIT 20',[user.id]);
+    return res.json({stats:stats.rows[0],memories:memories.rows});
+  }catch{return res.status(503).json({error:'MindMates memory is unavailable.'});}
+});
+app.delete('/api/modules/mindmates/memory',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;const result=await db!.query('DELETE FROM mindmates_memories WHERE user_id=$1',[user.id]);return res.json({deletedCount:result.rowCount||0});}
+  catch{return res.status(503).json({error:'Could not clear MindMates memories.'});}
+});
+app.post('/api/modules/mindmates/memory/session',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;const messages=req.body?.messages;
+    if(!Array.isArray(messages)||messages.length<4||messages.length>40)return res.status(400).json({error:'A session must contain between 4 and 40 messages.'});
+    const transcript=messages.slice(-10).map((item:any)=>({role:item?.role==='user'?'user':'assistant',content:typeof item?.content==='string'?item.content.slice(0,2500):''})).filter((item:any)=>item.content);
+    if(transcript.length<4)return res.status(400).json({error:'Not enough valid conversation messages.'});
+    const summary=await moduleGeminiReply('Summarize the user’s main concern, emotions and discussed next steps in 2–3 concise sentences. Only include facts stated by the user.\\n'+transcript.map((item:any)=>item.role.toUpperCase()+': '+item.content).join('\\n'),'You create careful third-person MindMates session summaries. Output only the summary.');
+    await saveMindmatesMemory(user.id,'summary',summary,0.6);return res.json({saved:true});
+  }catch{return res.status(502).json({error:'Could not save MindMates session summary.'});}
+});
+\napp.post('/api/modules/glimmer/chat',async(req,res)=>{
   try {
     const user=await moduleUser(req,res);if(!user)return;
     const message=req.body?.message;

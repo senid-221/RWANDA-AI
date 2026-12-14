@@ -15,3 +15,16 @@
 .proposal-actions button:hover{filter:brightness(1.15)}
 
 .terminal-output{white-space:pre-wrap;overflow-wrap:anywhere;max-height:145px;overflow:auto;margin:0 0 10px;color:#c9c3df;font:10px/1.6 'JetBrains Mono',monospace}.terminal-command{display:flex;align-items:center;gap:8px;border-top:1px solid #30294d;padding-top:8px}.terminal-command input{flex:1;min-width:0;background:#151229;border:1px solid #393151;border-radius:5px;color:#e8e1ff;padding:7px 8px;font:10px 'JetBrains Mono',monospace;outline:none}.terminal-command button{border:1px solid #7356b0;background:#6541a7;color:white;border-radius:5px;padding:6px 12px;font:10px 'DM Sans',sans-serif;cursor:pointer}.terminal-command button:disabled{opacity:.55;cursor:wait}
+
+.auth-screen{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 35%,#241449 0%,#121027 58%,#0b0918 100%);color:#eee9fa;font-family:'DM Sans',sans-serif}
+.auth-card{width:min(440px,100%);padding:34px;border:1px solid #493a70;border-radius:14px;background:linear-gradient(145deg,#1b1731,#111027);box-shadow:0 24px 80px #05040d88;text-align:center}
+.auth-card .brand-mark{width:44px;height:44px;margin:0 auto 18px}
+.auth-card .build-tag{display:inline-block;margin-bottom:12px}
+.auth-card h1{font-size:27px;letter-spacing:-.04em;margin:6px 0 10px}
+.auth-card h1 span{color:#a78bfa}
+.auth-card p{font-size:13px;line-height:1.7;color:#aaa3c1;margin:0 0 22px}
+.google-signin{height:46px;display:flex;align-items:center;justify-content:center;gap:12px;border-radius:7px;background:#f8f7fb;color:#272332;text-decoration:none;font-size:13px;font-weight:700;transition:transform .15s,box-shadow .15s}
+.google-signin:hover{transform:translateY(-1px);box-shadow:0 8px 24px #0005}
+.google-g{font-size:19px;font-weight:700;color:#4285f4}
+.auth-card>small{display:block;margin-top:18px;color:#827b9c;font-size:10px;line-height:1.6}
+.auth-warning{padding:12px;border:1px solid #795d3d;border-radius:7px;background:#302416;color:#f0c98e;font-size:11px;line-height:1.6}

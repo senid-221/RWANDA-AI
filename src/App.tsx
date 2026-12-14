@@ -3,6 +3,7 @@ import Editor from '@monaco-editor/react';
 import { Activity, ArrowUp, Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Code2, Command, FileCode2, FileJson, Folder, GitBranch, GitCommit, Globe2, History, LayoutGrid, Menu, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Search, Settings, ShieldCheck, Sparkles, Terminal, WandSparkles, X } from 'lucide-react';
 
 type Message = { role: 'assistant' | 'user'; text: string };
+type Proposal = { id: string; path: string; createdAt: string };
 const starterCode = `// Murakaza neza muri Rwanda AI Studio
 // Sobanura icyo ushaka kubaka, AI igufashe gutangira.
 
@@ -29,29 +30,76 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [aiConfigured, setAiConfigured] = useState(false);
   const [interactionId, setInteractionId] = useState<string | null>(null);
-  useEffect(() => { fetch('/api/health').then(r => r.json()).then(data => setAiConfigured(Boolean(data.aiConfigured))).catch(() => setAiConfigured(false)); }, []);
+  const [workspaceId] = useState(() => {
+    const key = 'rwanda-ai-workspace-id';
+    let id = window.localStorage.getItem(key);
+    if (!id) { id = window.crypto.randomUUID(); window.localStorage.setItem(key, id); }
+    return id;
+  });
+  const [workspaceFiles, setWorkspaceFiles] = useState<string[]>(['main.ts', 'README.md']);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  useEffect(() => {
+    fetch('/api/health').then(r => r.json()).then(data => setAiConfigured(Boolean(data.aiConfigured))).catch(() => setAiConfigured(false));
+    fetch('/api/workspace', { headers: { 'x-workspace-id': workspaceId } }).then(r => r.json()).then(data => {
+      if (Array.isArray(data.files)) setWorkspaceFiles(data.files);
+      if (Array.isArray(data.proposals)) setProposals(data.proposals);
+    }).catch(() => {});
+    fetch('/api/workspace/file?path=main.ts', { headers: { 'x-workspace-id': workspaceId } }).then(r => r.json()).then(data => { if (typeof data.content === 'string') setCode(data.content); }).catch(() => {});
+  }, [workspaceId]);
   const fileIcon = useMemo(() => activeFile.endsWith('.json') ? <FileJson size={14}/> : <FileCode2 size={14}/>, [activeFile]);
+
+  async function openWorkspaceFile(path: string) {
+    const response = await fetch('/api/workspace/file?path=' + encodeURIComponent(path), { headers: { 'x-workspace-id': workspaceId } });
+    const data = await response.json();
+    if (!response.ok) { setMessages(current => [...current, { role: 'assistant', text: data.error || 'Could not open file.' }]); return; }
+    setActiveFile(path); setActiveTab(path); setCode(data.content || '');
+    setMobileNav(false);
+  }
+
+  async function createWorkspaceFile() {
+    const path = window.prompt('New file path (example: src/app.ts):');
+    if (!path?.trim()) return;
+    const response = await fetch('/api/workspace/create', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-workspace-id': workspaceId }, body: JSON.stringify({ path: path.trim() }) });
+    const data = await response.json();
+    if (!response.ok) { window.alert(data.error || 'Could not create file.'); return; }
+    setWorkspaceFiles(current => [...new Set([...current, data.path])].sort());
+    await openWorkspaceFile(data.path);
+  }
+
+  async function reviewProposal(proposalId: string, action: 'approve' | 'reject') {
+    const response = await fetch('/api/workspace/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-workspace-id': workspaceId }, body: JSON.stringify({ proposalId }) });
+    const data = await response.json();
+    if (!response.ok) { setMessages(current => [...current, { role: 'assistant', text: data.error || 'Could not process proposal.' }]); return; }
+    setProposals(current => current.filter(item => item.id !== proposalId));
+    if (action === 'approve') {
+      setWorkspaceFiles(current => [...new Set([...current, data.path])].sort());
+      if (data.path === activeFile) setCode(data.content);
+      setMessages(current => [...current, { role: 'assistant', text: 'Approved: ' + data.path + ' has been updated in this workspace.' }]);
+    } else {
+      setMessages(current => [...current, { role: 'assistant', text: 'Proposal rejected. No file was changed.' }]);
+    }
+  }
 
   async function sendMessage() {
     const value = prompt.trim();
     if (!value || sending) return;
-    const history = [...messages, { role: 'user' as const, text: value }];
-    setMessages(history);
+    setMessages(current => [...current, { role: 'user', text: value }]);
     setPrompt('');
     setSending(true);
     try {
-      const response = await fetch('/api/chat', {
+      const response = await fetch('/api/agent/run', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: history.map(message => ({ role: message.role, content: message.text })), previousInteractionId: interactionId }),
+        headers: { 'Content-Type': 'application/json', 'x-workspace-id': workspaceId },
+        body: JSON.stringify({ prompt: value, previousInteractionId: interactionId }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'AI request failed.');
-      setMessages(current => [...current, { role: 'assistant', text: data.reply }]);
+      if (!response.ok) throw new Error(data.error || 'Agent request failed.');
+      setMessages(current => [...current, { role: 'assistant', text: data.reply || 'Agent completed the request.' }]);
       if (data.interactionId) setInteractionId(data.interactionId);
+      if (Array.isArray(data.proposals)) setProposals(data.proposals);
       setAiConfigured(true);
     } catch (error) {
-      setMessages(current => [...current, { role: 'assistant', text: error instanceof Error ? error.message : 'AI ntibashije gusubiza. Ongera ugerageze.' }]);
+      setMessages(current => [...current, { role: 'assistant', text: error instanceof Error ? error.message : 'Rwanda AI Agent ntibashije kurangiza. Ongera ugerageze.' }]);
     } finally {
       setSending(false);
     }
@@ -66,15 +114,10 @@ export default function App() {
     <div className="main-layout">
       <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
         <div className="side-tabs"><button className="side-tab selected"><Folder size={14}/> Explorer</button><button className="side-tab"><Search size={14}/> Search</button><button className="side-tab"><GitBranch size={14}/> Git</button></div>
-        <div className="workspace-row"><span>WORKSPACE</span><button className="tiny-btn"><Plus size={14}/></button><button className="tiny-btn"><MoreHorizontal size={15}/></button></div>
+        <div className="workspace-row"><span>WORKSPACE</span><button className="tiny-btn" onClick={createWorkspaceFile} title="Create file"><Plus size={14}/></button><button className="tiny-btn"><MoreHorizontal size={15}/></button></div>
         <div className="tree">
           <div className="tree-line"><ChevronDown size={13}/><Folder size={14} className="folder-icon"/> <b>rwanda-ai</b></div>
-          <button className={`file-line ${activeFile === 'main.ts' ? 'file-active' : ''}`} onClick={() => {setActiveFile('main.ts');setActiveTab('main.ts')}}><span className="indent"/><FileCode2 size={14} className="ts-icon"/> main.ts</button>
-          <button className={`file-line ${activeFile === 'package.json' ? 'file-active' : ''}`} onClick={() => {setActiveFile('package.json');setActiveTab('package.json')}}><span className="indent"/><FileJson size={14} className="json-icon"/> package.json</button>
-          <div className="tree-line muted"><ChevronRight size={13}/><Folder size={14}/> src</div>
-          <div className="tree-line muted"><ChevronRight size={13}/><Folder size={14}/> public</div>
-          <div className="tree-line muted"><FileCode2 size={14}/> vite.config.ts</div>
-          <div className="tree-line muted"><FileCode2 size={14}/> README.md</div>
+          {workspaceFiles.map(path => <button key={path} className={`file-line ${activeFile === path ? 'file-active' : ''}`} onClick={() => openWorkspaceFile(path)}><span className="indent"/>{path.endsWith('.json') ? <FileJson size={14} className="json-icon"/> : <FileCode2 size={14} className="ts-icon"/>}{path}</button>)}
         </div>
         <div className="sidebar-bottom"><div className="side-bottom-title">RWANDA AI WORKSPACE</div><div className="side-bottom-links"><button><LayoutGrid size={13}/> Extensions</button><button><Globe2 size={13}/> Rwanda context</button></div><div className="connected"><span className="pulse-dot"/> Local workspace</div></div>
       </aside>
@@ -83,7 +126,7 @@ export default function App() {
         <div className="editor-wrap">
           <div className="editor-heading"><div><span className="eyebrow">PROJECT WORKSPACE</span><h1>Build something meaningful<span>.</span></h1><p>Andika igitekerezo cyawe. Rwanda AI igufashe kugihindura product.</p></div><div className="editor-status"><span className="status-dot"/> Ready</div></div>
           <div className="code-window"><div className="code-toolbar"><div className="code-lang">{fileIcon}<span>{activeFile}</span><span className="code-badge">TypeScript</span></div><div className="code-tools"><button title="AI edit"><WandSparkles size={14}/></button><button title="More"><MoreHorizontal size={15}/></button></div></div><Editor height="100%" language={activeFile.endsWith('.json') ? 'json' : 'typescript'} theme="vs-dark" value={code} onChange={v => setCode(v || '')} options={{ minimap:{enabled:false}, fontSize:13, lineHeight:22, fontFamily:"'JetBrains Mono', monospace", padding:{top:14}, scrollBeyondLastLine:false, automaticLayout:true, wordWrap:'on', roundedSelection:false, renderLineHighlight:'all', overviewRulerBorder:false, scrollbar:{verticalScrollbarSize:7,horizontalScrollbarSize:7} }}/></div>
-          <div className={`terminal ${showTerminal ? 'terminal-open' : 'terminal-closed'}`}><div className="terminal-head"><div><Terminal size={14}/><span>TERMINAL</span><span className="terminal-muted">OUTPUT</span></div><div><button onClick={() => setShowTerminal(!showTerminal)}>{showTerminal ? 'Hide' : 'Show'}</button><button><MoreHorizontal size={15}/></button></div></div>{showTerminal && <div className="terminal-content"><p><span className="term-green">➜</span> <span className="term-purple">rwanda-ai</span> npm run dev</p><p className="terminal-dim">Ready for development · Connect an AI provider to enable agent execution.</p><p><span className="term-green">➜</span> <span className="terminal-cursor">_</span></p></div>}</div>
+          <div className={`terminal ${showTerminal ? 'terminal-open' : 'terminal-closed'}`}><div className="terminal-head"><div><Terminal size={14}/><span>AGENT ACTIVITY</span><span className="terminal-muted">SAFE MODE</span></div><div><button onClick={() => setShowTerminal(!showTerminal)}>{showTerminal ? 'Hide' : 'Show'}</button><button><MoreHorizontal size={15}/></button></div></div>{showTerminal && <div className="terminal-content"><p><span className="term-green">➜</span> <span className="term-purple">rwanda-ai</span> npm run dev</p><p className="terminal-dim">Gemini Agent ready · file edits require your approval.</p><p><span className="term-green">➜</span> <span className="terminal-cursor">_</span></p></div>}</div>
         </div>
       </main>
       <aside className="assistant-panel">
@@ -91,12 +134,12 @@ export default function App() {
         <div className="model-select"><div className="model-icon"><Sparkles size={13}/></div><div><b>AI Agent</b><small>{aiConfigured ? 'Provider connected' : 'Add server API key'}</small></div><ChevronDown size={14}/></div>
         <div className="assistant-content">
           {notice && <div className="suggestion-card"><div className="suggestion-top"><Sparkles size={14}/><span>START HERE</span><button onClick={() => setNotice(false)}><X size={13}/></button></div><p>Hitamo icyo ushaka kubaka. AI izagufasha gutegura plan, code na integrations.</p><div className="suggestion-actions"><button onClick={() => setPrompt('Mfungurire plan yo kubaka application ya Rwanda')}>Create a plan <ArrowUp size={12}/></button><button onClick={() => setNotice(false)}>Dismiss</button></div></div>}
-          <div className="chat-label"><span>CONVERSATION</span><button onClick={() => { setMessages([]); setInteractionId(null); }}><Plus size={13}/> New</button></div>
+          <div className="chat-label"><span>CONVERSATION</span><button onClick={() => { setMessages([]); setInteractionId(null); }}><Plus size={13}/> New</button></div>{proposals.length > 0 && <div className="proposal-list"><div className="proposal-heading"><ShieldCheck size={13}/> FILE CHANGES NEED APPROVAL</div>{proposals.map(proposal => <div className="proposal-card" key={proposal.id}><div className="proposal-path"><FileCode2 size={13}/>{proposal.path}</div><p>Gemini proposed a file change. Review and approve before it is applied.</p><div className="proposal-actions"><button onClick={() => reviewProposal(proposal.id, 'approve')}>Approve change</button><button onClick={() => reviewProposal(proposal.id, 'reject')}>Reject</button></div></div>)}</div>}
           {messages.map((m,i) => <div className={`message ${m.role}`} key={i}><div className="message-avatar">{m.role === 'assistant' ? <Bot size={14}/> : 'RW'}</div><div className="message-body"><div className="message-meta">{m.role === 'assistant' ? 'Rwanda AI' : 'You'} <span>just now</span></div><p>{m.text}</p></div></div>)}
           <div className="quick-prompts"><button onClick={() => setPrompt('Explain this code in Kinyarwanda')}> <Code2 size={13}/> Explain code</button><button onClick={() => setPrompt('Help me debug my project')}> <Activity size={13}/> Debug project</button></div>
         </div>
         <div className="composer"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => {if(e.key === 'Enter' && !e.shiftKey){e.preventDefault();sendMessage()}}} placeholder="Sobanura icyo ushaka kubaka..." rows={3}/><div className="composer-footer"><div><button title="Help"><CircleHelp size={14}/></button><span>Enter to send · Shift+Enter new line</span></div><button className="send-btn" onClick={sendMessage} disabled={!prompt.trim() || sending}>{sending ? '…' : <ArrowUp size={16}/>}</button></div></div>
-        <div className="privacy-note"><ShieldCheck size={12}/> Google Gemini {aiConfigured ? 'connected' : 'not configured'} · Server-side key</div>
+        <div className="privacy-note"><ShieldCheck size={12}/> Gemini {aiConfigured ? 'connected' : 'not configured'} · Approval-gated workspace</div>
       </aside>
     </div>
     <footer className="statusbar"><div><span><GitBranch size={12}/> main</span><span><GitCommit size={12}/> 0 changes</span><span><Activity size={12}/> Workspace ready</span></div><div><span><ShieldCheck size={12}/> Secure workspace</span><span><Command size={12}/> Rwanda AI Studio</span></div></footer>

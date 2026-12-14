@@ -268,10 +268,10 @@ app.post('/api/modules/mindmates/knowledge/upload',async(req,res)=>{
       }else{
         return res.status(415).json({error:'Only PDF, DOCX and TXT files are supported.'});
       }
-      const content=extracted.replace(/\\u0000/g,'').trim();
+      const content=extracted.replace(/\u0000/g,'').trim();
       if(!content)return res.status(422).json({error:'No readable text was found in this document. Scanned PDFs need OCR first.'});
       if(content.length>100000)return res.status(413).json({error:'Extracted text is too long. Maximum is 100,000 characters.'});
-      const title=file.originalname.replace(/\\.(pdf|docx|txt)$/i,'').slice(0,180)||'Uploaded document';
+      const title=file.originalname.replace(/\.(pdf|docx|txt)$/i,'').slice(0,180)||'Uploaded document';
       const saved=await storeMindmatesKnowledge(user.id,title,content);
       return res.status(201).json({...saved,filename:file.originalname,characters:content.length});
     }catch(e){return res.status(422).json({error:e instanceof Error?e.message:'Could not read this document.'});}

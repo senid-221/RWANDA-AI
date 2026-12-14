@@ -5,11 +5,33 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { randomUUID } from 'node:crypto';
 import { resolve, posix } from 'node:path';
+import { Pool } from 'pg';
+import { Sandbox } from 'e2b';
 
 type Workspace = Map<string, string>;
 type Proposal = { id: string; path: string; content: string; createdAt: string };
 const workspaces = new Map<string, Workspace>();
 const proposals = new Map<string, Map<string, Proposal>>();
+const db = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL.includes('neon.tech') ? { rejectUnauthorized: false } : undefined, max: 5 }) : null;
+const sandboxes = new Map<string, { sandbox: Sandbox; expiresAt: number }>();
+let dbReady: Promise<void> | null = null;
+async function ensureDatabase() {
+  if (!db) return;
+  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path))"); })();
+  await dbReady;
+}
+async function persistFile(workspaceId: string, path: string, content: string) {
+  if (!db) return;
+  await ensureDatabase();
+  await db!.query('INSERT INTO workspace_files (workspace_id, path, content) VALUES ($1, $2, $3) ON CONFLICT (workspace_id, path) DO UPDATE SET content = EXCLUDED.content, updated_at = NOW()', [workspaceId, path, content]);
+}
+async function hydrateWorkspace(workspaceId: string) {
+  if (!db) return;
+  await ensureDatabase();
+  const result = await db.query('SELECT path, content FROM workspace_files WHERE workspace_id = $1', [workspaceId]);
+  if (result.rows.length) { const workspace = getWorkspace(workspaceId); workspace.clear(); for (const row of result.rows) workspace.set(row.path, row.content); }
+  else { const workspace = getWorkspace(workspaceId); for (const [path, content] of workspace) await persistFile(workspaceId, path, content); }
+}
 const MAX_FILE_CHARS = 64_000;
 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
@@ -50,15 +72,14 @@ app.use('/api/', rateLimit({ windowMs: 60_000, limit: 45, standardHeaders: 'draf
 app.get('/api/health', (_req, res) => res.json({
   status: 'ok', service: 'rwanda-ai-api', provider: 'Google Gemini', model: GEMINI_MODEL,
   agentTools: ['list_workspace_files', 'read_workspace_file', 'propose_file_write', 'code_execution', 'google_search'],
-  timestamp: new Date().toISOString(), aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+  timestamp: new Date().toISOString(), aiConfigured: Boolean(process.env.GEMINI_API_KEY), sandboxConfigured: Boolean(process.env.E2B_API_KEY), databaseConfigured: Boolean(process.env.DATABASE_URL),
 }));
 
-app.use(['/api/workspace', '/api/agent'], (req, res, next) => {
+app.use(['/api/workspace', '/api/agent'], async (req, res, next) => {
   const id = req.header('x-workspace-id');
   if (!validWorkspaceId(id)) return res.status(400).json({ error: 'A valid workspace ID is required.' });
   (req as express.Request & { workspaceId?: string }).workspaceId = id;
-  getWorkspace(id);
-  next();
+  try { await hydrateWorkspace(id); getWorkspace(id); next(); } catch (error) { console.error('Workspace database error', error); res.status(503).json({ error: 'Workspace storage is unavailable. Check DATABASE_URL.' }); }
 });
 
 app.get('/api/workspace', (req, res) => {
@@ -67,13 +88,14 @@ app.get('/api/workspace', (req, res) => {
   const pending = [...(proposals.get(id)?.values() || [])].map(({ id: proposalId, path, createdAt }) => ({ id: proposalId, path, createdAt }));
   res.json({ files: [...workspace.keys()].sort(), proposals: pending });
 });
-app.post('/api/workspace/create', (req, res) => {
+app.post('/api/workspace/create', async (req, res) => {
   const id = (req as express.Request & { workspaceId: string }).workspaceId;
   try {
     const path = safePath(req.body?.path);
     if (getWorkspace(id).has(path)) return res.status(409).json({ error: 'A file with that path already exists.' });
     if (getWorkspace(id).size >= 200) return res.status(409).json({ error: 'Workspace file limit reached.' });
     getWorkspace(id).set(path, '');
+    await persistFile(id, path, '');
     return res.status(201).json({ created: true, path });
   } catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid file path.' }); }
 });
@@ -86,17 +108,18 @@ app.get('/api/workspace/file', (req, res) => {
     return res.json({ path, content });
   } catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid file path.' }); }
 });
-app.put('/api/workspace/file', (req, res) => {
+app.put('/api/workspace/file', async (req, res) => {
   const id = (req as express.Request & { workspaceId: string }).workspaceId;
   try {
     const path = safePath(req.body?.path);
     if (typeof req.body?.content !== 'string' || req.body.content.length > MAX_FILE_CHARS) return res.status(400).json({ error: 'File content must be text under 64,000 characters.' });
     if (!getWorkspace(id).has(path)) return res.status(404).json({ error: 'File not found. Create it first.' });
     getWorkspace(id).set(path, req.body.content);
+    await persistFile(id, path, req.body.content);
     return res.json({ saved: true, path });
   } catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid file content.' }); }
 });
-app.post('/api/workspace/approve', (req, res) => {
+app.post('/api/workspace/approve', async (req, res) => {
   const id = (req as express.Request & { workspaceId: string }).workspaceId;
   const proposalId = req.body?.proposalId;
   if (typeof proposalId !== 'string') return res.status(400).json({ error: 'proposalId is required.' });
@@ -104,9 +127,28 @@ app.post('/api/workspace/approve', (req, res) => {
   const proposal = queue.get(proposalId);
   if (!proposal) return res.status(404).json({ error: 'Proposal not found or already handled.' });
   getWorkspace(id).set(proposal.path, proposal.content);
+  await persistFile(id, proposal.path, proposal.content);
   queue.delete(proposalId);
   return res.json({ approved: true, path: proposal.path, content: proposal.content });
 });
+app.post('/api/workspace/run', async (req, res) => {
+  const id = (req as express.Request & { workspaceId: string }).workspaceId;
+  const command = req.body?.command;
+  if (typeof command !== 'string' || !command.trim() || command.length > 240) return res.status(400).json({ error: 'Enter a command under 240 characters.' });
+  if (!process.env.E2B_API_KEY) return res.status(503).json({ error: 'Isolated terminal is not configured. Add E2B_API_KEY on Render.', code: 'E2B_NOT_CONFIGURED' });
+  const normalized = command.trim();
+  const allowed = /^(npm install|npm ci|npm run (build|test|lint|dev)|npm test|node [\\w./-]+|python3? [\\w./-]+|pwd|ls|ls -la|whoami|python3? --version|node --version|npm --version)(\\s+--?[\\w./=@:-]+)*$/;
+  if (!allowed.test(normalized) || /[;&|<>$]/.test(normalized)) return res.status(400).json({ error: 'Command not allowed. Supported: npm install, npm run build/test/lint/dev, node file.js, python file.py, ls, pwd and version checks.' });
+  try {
+    let entry = sandboxes.get(id);
+    if (!entry || entry.expiresAt < Date.now()) { const sandbox = await Sandbox.create({ timeoutMs: 10 * 60 * 1000 }); entry = { sandbox, expiresAt: Date.now() + 9 * 60 * 1000 }; sandboxes.set(id, entry); }
+    const workspace = getWorkspace(id);
+    for (const [path, content] of workspace) await entry.sandbox.files.write('/home/user/' + safePath(path), content);
+    const result = await entry.sandbox.commands.run(normalized, { cwd: '/home/user', timeoutMs: 60_000 });
+    return res.json({ command: normalized, stdout: result.stdout.slice(0, 12000), stderr: result.stderr.slice(0, 12000), exitCode: result.exitCode, sandbox: 'E2B isolated cloud microVM' });
+  } catch (error) { console.error('Sandbox execution error:', error instanceof Error ? error.message : 'unknown'); return res.status(502).json({ error: 'Sandbox command failed or timed out. Check E2B configuration.' }); }
+});
+
 app.post('/api/workspace/reject', (req, res) => {
   const id = (req as express.Request & { workspaceId: string }).workspaceId;
   const proposalId = req.body?.proposalId;

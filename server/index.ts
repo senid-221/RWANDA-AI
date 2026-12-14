@@ -6,7 +6,7 @@ import rateLimit from 'express-rate-limit';
 import { randomUUID } from 'node:crypto';
 import { resolve, posix } from 'node:path';
 import { Pool } from 'pg';
-import Sandbox from 'e2b';
+import { Sandbox } from 'e2b';
 
 type Workspace = Map<string, string>;
 type Proposal = { id: string; path: string; content: string; createdAt: string };

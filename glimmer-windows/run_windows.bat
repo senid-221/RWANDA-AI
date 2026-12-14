@@ -19,5 +19,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-python main.py --interactive
+python main.py --connect
 pause

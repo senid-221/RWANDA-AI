@@ -8,13 +8,15 @@ import json
 import os
 import re
 import time
+import platform
+import requests
 import webbrowser
 from dataclasses import dataclass
 from typing import Any
 
 import pyautogui
 import pyperclip
-from dotenv import load_dotenv
+from dotenv import load_dotenv, set_key
 from openai import OpenAI
 
 load_dotenv()
@@ -51,11 +53,15 @@ class GlimmerWindowsAgent:
 
     @staticmethod
     def screenshot_data_url() -> str:
-        image = pyautogui.screenshot()
+        image = pyautogui.screenshot().convert("RGB")
+        max_width = 1600
+        if image.width > max_width:
+            new_height = int(image.height * max_width / image.width)
+            image = image.resize((max_width, new_height))
         buffer = io.BytesIO()
-        image.save(buffer, format="PNG")
+        image.save(buffer, format="JPEG", quality=78, optimize=True)
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-        return "data:image/png;base64," + encoded
+        return "data:image/jpeg;base64," + encoded
 
     def decide(self, goal: str) -> ModelAction:
         history_text = json.dumps(self.history[-12:], ensure_ascii=False)
@@ -198,9 +204,86 @@ class GlimmerWindowsAgent:
         return f"Stopped after reaching the {self.max_steps}-step safety limit."
 
 
+
+def api_base_url() -> str:
+    value = os.getenv("RWANDA_AI_API_URL", "").strip().rstrip("/")
+    if not value:
+        value = input("Rwanda AI dashboard URL (for example https://your-app.onrender.com): ").strip().rstrip("/")
+        if not value:
+            raise SystemExit("RWANDA_AI_API_URL is required.")
+        set_key(os.path.join(os.path.dirname(__file__), ".env"), "RWANDA_AI_API_URL", value)
+    if not re.match(r"^https?://", value, re.I):
+        raise SystemExit("RWANDA_AI_API_URL must start with https:// (or http:// for local testing).")
+    return value
+
+
+def pair_device(base_url: str) -> str:
+    code = input("Enter the 8-character pairing code shown in Rwanda AI: ").strip().upper()
+    response = requests.post(base_url + "/api/glimmer/device/pair",
+        json={"code": code, "name": platform.node() or "Windows PC"}, timeout=20)
+    data = response.json()
+    if not response.ok:
+        raise SystemExit(data.get("error", "Device pairing failed."))
+    token = data.get("deviceToken", "")
+    if not token:
+        raise SystemExit("Pairing response did not include a device token.")
+    set_key(os.path.join(os.path.dirname(__file__), ".env"), "GLIMMER_DEVICE_TOKEN", token)
+    print("This Windows PC is now paired with Rwanda AI.")
+    return token
+
+
+def connect_dashboard(agent: GlimmerWindowsAgent) -> None:
+    base_url = api_base_url()
+    token = os.getenv("GLIMMER_DEVICE_TOKEN", "").strip()
+    if not token:
+        token = pair_device(base_url)
+    headers = {"Authorization": "Bearer " + token}
+    print("\nGlimmer is connected. Keep this window open; tasks submitted in Rwanda AI will run here.")
+    print("Emergency stop: move the mouse to the top-left screen corner. Press Ctrl+C to disconnect.")
+    while True:
+        try:
+            response = requests.get(base_url + "/api/glimmer/device/next-task", headers=headers, timeout=25)
+            if response.status_code == 401:
+                raise SystemExit("This device token was revoked. Pair the PC again from Rwanda AI.")
+            response.raise_for_status()
+            task = response.json().get("task")
+            if not task:
+                time.sleep(3)
+                continue
+            task_id = task["id"]
+            goal = task["task"]
+            print(f"\nDashboard task received: {goal}")
+            status = "completed"
+            try:
+                summary = agent.run(goal)
+                result = {"summary": summary, "history": agent.history[-30:],
+                          "screenshot": agent.screenshot_data_url()}
+            except pyautogui.FailSafeException:
+                status = "failed"
+                result = {"summary": "Emergency stop triggered on the Windows PC.",
+                          "history": agent.history[-30:]}
+            except Exception as exc:
+                status = "failed"
+                result = {"summary": "Glimmer stopped: " + str(exc)[:500],
+                          "history": agent.history[-30:]}
+            saved = requests.post(base_url + f"/api/glimmer/device/tasks/{task_id}/result",
+                headers=headers, json={"status": status, "result": result}, timeout=35)
+            saved.raise_for_status()
+            print("Task result sent to Rwanda AI dashboard.")
+        except KeyboardInterrupt:
+            print("\nGlimmer disconnected. The paired device can be revoked from the dashboard.")
+            return
+        except SystemExit:
+            raise
+        except Exception as exc:
+            print("Connection issue: " + str(exc)[:300] + " · retrying in 5 seconds")
+            time.sleep(5)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Glimmer Windows desktop agent")
     parser.add_argument("--interactive", "-i", action="store_true")
+    parser.add_argument("--connect", action="store_true", help="Pair and receive tasks from the Rwanda AI dashboard")
     parser.add_argument("--max-steps", type=int, default=int(os.getenv("GLIMMER_MAX_STEPS", "20")))
     args = parser.parse_args()
     key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -208,7 +291,9 @@ def main() -> None:
         raise SystemExit("GEMINI_API_KEY is missing. Add it to glimmer-windows/.env.")
     model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
     agent = GlimmerWindowsAgent(model, key, args.max_steps)
-    if args.interactive:
+    if args.connect:
+        connect_dashboard(agent)
+    elif args.interactive:
         print("Glimmer Windows · type 'quit' to exit, 'reset' to clear history.")
         while True:
             goal = input("\nTask: ").strip()

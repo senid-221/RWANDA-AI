@@ -10,8 +10,9 @@ A hosted Render process cannot control the keyboard, mouse, or screen of your pe
 
 1. Install Python 3.10 or newer on Windows.
 2. Copy `.env.example` to `.env` and add your Gemini API key from Google AI Studio.
-3. Double-click `run_windows.bat`. The script creates a virtual environment, installs dependencies, and starts Glimmer.
-4. Enter a task in the terminal. Type `quit` to exit or `reset` to clear the current task history.
+3. Sign in to Rwanda AI in your browser, open **Modules → Glimmer**, and generate a one-time pairing code.
+4. Double-click `run_windows.bat`. The script installs dependencies and asks for your Rwanda AI app URL and the pairing code on first connection.
+5. Keep the Windows terminal open. Submit tasks from the Glimmer panel in Rwanda AI; this PC receives and executes them. Use `Ctrl+C` to disconnect.
 
 ## Supported actions
 
@@ -27,4 +28,4 @@ Keep the PC unlocked and watch the first runs. Do not ask the agent to enter pas
 
 ## Current integration boundary
 
-This is the Windows execution runtime. It is not yet paired to the hosted Rwanda AI dashboard; the next integration step is an authenticated device-pairing channel so the dashboard can submit tasks and receive screenshots without exposing the local PC to the public internet.
+The dashboard pairing channel uses a one-time 8-character code (10-minute expiry), then issues a revocable device token stored only in this PC's `.env`. The PC makes outbound HTTPS polling requests; no inbound port is opened. Task results include action history and a final screenshot returned to the authenticated dashboard. Revoking the device in Rwanda AI invalidates its token.

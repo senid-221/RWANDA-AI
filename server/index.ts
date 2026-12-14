@@ -378,7 +378,8 @@ app.post('/api/modules/mindmates/chat',async(req,res)=>{
     const user=await moduleUser(req,res);if(!user)return;
     const message=req.body?.message;
     if(typeof message!=='string'||!message.trim()||message.length>8000)return res.status(400).json({error:'Message must be between 1 and 8,000 characters.'});
-    const crisis=detectMindmatesCrisis(message);\n    const durableMemories=crisis.crisis?[]:await retrieveMindmatesMemories(user.id,message);\n    const memoryContext=durableMemories.length?'\n\nRelevant remembered context (may be incomplete; do not assume it is current):\n'+durableMemories.map((item:any)=>'['+item.memory_type+'] '+item.content).join('\n'):'';
+    const crisis=detectMindmatesCrisis(message);
+    const durableMemories=crisis.crisis?[]:await retrieveMindmatesMemories(user.id,message);\n    const memoryContext=durableMemories.length?'\n\nRelevant remembered context (may be incomplete; do not assume it is current):\n'+durableMemories.map((item:any)=>'['+item.memory_type+'] '+item.content).join('\n'):'';
     const recent=await db!.query("SELECT role,content FROM module_chat_messages WHERE user_id=$1 AND module='mindmates' ORDER BY created_at DESC LIMIT 12",[user.id]);
     const history=recent.rows.reverse().map((item:any)=>({role:item.role,content:item.content}));
     let reply:string;
@@ -396,7 +397,8 @@ app.post('/api/modules/mindmates/chat',async(req,res)=>{
       const conversation=history.length?'\n\nRecent conversation history (oldest first):\n'+history.map((item:any)=>item.role.toUpperCase()+': '+item.content).join('\n'):'';
       reply=await moduleGeminiReply('Conversation context:'+conversation+memoryContext+'\n\nCurrent user message: '+message+context,MINDMATES_SYSTEM_PROMPT);
     }
-    await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'mindmates','user',message,randomUUID(),'assistant',reply]);\n    const memoriesCreated=crisis.crisis?0:await extractMindmatesMemories(user.id,message,reply);
+    await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'mindmates','user',message,randomUUID(),'assistant',reply]);
+    const memoriesCreated=crisis.crisis?0:await extractMindmatesMemories(user.id,message,reply);
     return res.json({reply,provider:crisis.crisis?'MindMates safety protocol':'Gemini',isCrisis:crisis.crisis,intent:crisis.intent,memoriesCreated});
   }catch(e){return res.status(502).json({error:e instanceof Error?e.message:'MindMates request failed.'});}
 });

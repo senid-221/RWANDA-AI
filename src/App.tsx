@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Editor from '@monaco-editor/react';
-import { Activity, ArrowUp, Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Code2, Command, FileCode2, FileJson, Folder, GitBranch, GitCommit, Globe2, History, LayoutGrid, Menu, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Search, Settings, ShieldCheck, Sparkles, Terminal, WandSparkles, X } from 'lucide-react';
+import { Activity, ArrowUp, Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Code2, Command, FileCode2, FileJson, Folder, GitBranch, GitCommit, Globe2, History, LayoutGrid, Menu, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Search, Settings, ShieldCheck, Sparkles, Terminal, WandSparkles, X, Save } from 'lucide-react';
 
 type Message = { role: 'assistant' | 'user'; text: string };
 type Proposal = { id: string; path: string; createdAt: string };
@@ -66,6 +66,13 @@ export default function App() {
     await openWorkspaceFile(data.path);
   }
 
+  async function saveWorkspaceFile() {
+    const response = await fetch('/api/workspace/file', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-workspace-id': workspaceId }, body: JSON.stringify({ path: activeFile, content: code }) });
+    const data = await response.json();
+    if (!response.ok) { setMessages(current => [...current, { role: 'assistant', text: data.error || 'Could not save file.' }]); return; }
+    setMessages(current => [...current, { role: 'assistant', text: 'Saved ' + activeFile + ' to your workspace.' }]);
+  }
+
   async function reviewProposal(proposalId: string, action: 'approve' | 'reject') {
     const response = await fetch('/api/workspace/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-workspace-id': workspaceId }, body: JSON.stringify({ proposalId }) });
     const data = await response.json();
@@ -125,7 +132,7 @@ export default function App() {
         <div className="editor-tabs"><div className="tab active-tab">{fileIcon}<span>{activeTab}</span><X size={12}/></div><button className="tab-plus"><Plus size={14}/></button><div className="editor-breadcrumb">src <ChevronRight size={12}/> {activeFile}</div><button className="icon-btn editor-more"><MoreHorizontal size={16}/></button></div>
         <div className="editor-wrap">
           <div className="editor-heading"><div><span className="eyebrow">PROJECT WORKSPACE</span><h1>Build something meaningful<span>.</span></h1><p>Andika igitekerezo cyawe. Rwanda AI igufashe kugihindura product.</p></div><div className="editor-status"><span className="status-dot"/> Ready</div></div>
-          <div className="code-window"><div className="code-toolbar"><div className="code-lang">{fileIcon}<span>{activeFile}</span><span className="code-badge">TypeScript</span></div><div className="code-tools"><button title="AI edit"><WandSparkles size={14}/></button><button title="More"><MoreHorizontal size={15}/></button></div></div><Editor height="100%" language={activeFile.endsWith('.json') ? 'json' : 'typescript'} theme="vs-dark" value={code} onChange={v => setCode(v || '')} options={{ minimap:{enabled:false}, fontSize:13, lineHeight:22, fontFamily:"'JetBrains Mono', monospace", padding:{top:14}, scrollBeyondLastLine:false, automaticLayout:true, wordWrap:'on', roundedSelection:false, renderLineHighlight:'all', overviewRulerBorder:false, scrollbar:{verticalScrollbarSize:7,horizontalScrollbarSize:7} }}/></div>
+          <div className="code-window"><div className="code-toolbar"><div className="code-lang">{fileIcon}<span>{activeFile}</span><span className="code-badge">TypeScript</span></div><div className="code-tools"><button title="Save file" onClick={saveWorkspaceFile}><Save size={14}/></button><button title="AI edit" onClick={() => setPrompt("Review and improve " + activeFile + ". Propose changes for my approval.")}><WandSparkles size={14}/></button><button title="More"><MoreHorizontal size={15}/></button></div></div><Editor height="100%" language={activeFile.endsWith('.json') ? 'json' : 'typescript'} theme="vs-dark" value={code} onChange={v => setCode(v || '')} options={{ minimap:{enabled:false}, fontSize:13, lineHeight:22, fontFamily:"'JetBrains Mono', monospace", padding:{top:14}, scrollBeyondLastLine:false, automaticLayout:true, wordWrap:'on', roundedSelection:false, renderLineHighlight:'all', overviewRulerBorder:false, scrollbar:{verticalScrollbarSize:7,horizontalScrollbarSize:7} }}/></div>
           <div className={`terminal ${showTerminal ? 'terminal-open' : 'terminal-closed'}`}><div className="terminal-head"><div><Terminal size={14}/><span>AGENT ACTIVITY</span><span className="terminal-muted">SAFE MODE</span></div><div><button onClick={() => setShowTerminal(!showTerminal)}>{showTerminal ? 'Hide' : 'Show'}</button><button><MoreHorizontal size={15}/></button></div></div>{showTerminal && <div className="terminal-content"><p><span className="term-green">➜</span> <span className="term-purple">rwanda-ai</span> npm run dev</p><p className="terminal-dim">Gemini Agent ready · file edits require your approval.</p><p><span className="term-green">➜</span> <span className="terminal-cursor">_</span></p></div>}</div>
         </div>
       </main>

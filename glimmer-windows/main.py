@@ -164,7 +164,7 @@ def main() -> None:
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
         raise SystemExit("GEMINI_API_KEY is missing. Add it to glimmer-windows/.env.")
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
     agent = GlimmerWindowsAgent(model, key, args.max_steps)
     if args.interactive:
         print("Glimmer Windows · type 'quit' to exit, 'reset' to clear history.")

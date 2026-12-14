@@ -24,9 +24,9 @@ pyautogui.PAUSE = 0.12
 
 SYSTEM_PROMPT = """You are GLIMMER, a Windows GUI automation agent driven by screenshots.
 You receive a user goal, the current screenshot, and a short history of previous actions.
-Return exactly one JSON object: {"thought":"brief observation","action_type":"CLICK|TYPE|SCROLL|WAIT|NAVIGATE|FINISH","params":{},"confidence":"HIGH|MEDIUM|LOW"}.
+Return exactly one JSON object: {"thought":"brief observation","action_type":"CLICK|DOUBLE_CLICK|RIGHT_CLICK|DRAG|TYPE|KEY|SCROLL|WAIT|NAVIGATE|FINISH","params":{},"confidence":"HIGH|MEDIUM|LOW"}.
 Coordinates use [0,1000] relative to the full screen. CLICK params: box_2d [x1,y1,x2,y2].
-TYPE params: optional box_2d, text, submit boolean. SCROLL params: direction up/down and distance null/long.
+DOUBLE_CLICK and RIGHT_CLICK params: box_2d [x1,y1,x2,y2]. DRAG params: start_coordinate [x,y], end_coordinate [x,y]. KEY params: key_name (for example ctrl+c or enter). TYPE params: optional box_2d, text, submit boolean. SCROLL params: direction up/down and distance null/long.
 WAIT params: seconds (1-10). NAVIGATE params: url. FINISH params: status success/failure and summary.
 Never invent screen elements. Never ask the user to reveal passwords, API keys, payment card data, or other secrets. Do not perform purchases, financial transfers, account deletion, sending messages, or other consequential actions. If such an action is needed, stop and explain that the user must do it themselves. Before TYPE with submit=true, the local operator will be asked to approve.
 Use short, factual thoughts. Do not reveal hidden chain-of-thought; provide only a concise action rationale.
@@ -77,7 +77,7 @@ class GlimmerWindowsAgent:
         raw = response.choices[0].message.content or "{}"
         data = json.loads(raw)
         action = str(data.get("action_type", "FINISH")).upper()
-        if action not in {"CLICK", "TYPE", "SCROLL", "WAIT", "NAVIGATE", "FINISH"}:
+        if action not in {"CLICK", "DOUBLE_CLICK", "RIGHT_CLICK", "DRAG", "TYPE", "KEY", "SCROLL", "WAIT", "NAVIGATE", "FINISH"}:
             raise ValueError("Gemini returned an unsupported action.")
         params = data.get("params")
         if not isinstance(params, dict):
@@ -114,6 +114,21 @@ class GlimmerWindowsAgent:
                     return False, "Submission cancelled by the local operator."
                 pyautogui.press("enter")
             return False, "Text entered."
+        if action.action_type == "KEY":
+            key_name = p.get("key_name", "")
+            if not isinstance(key_name, str) or not key_name or len(key_name) > 80:
+                raise ValueError("Invalid key_name.")
+            if not self._approve(f"Press key or shortcut: {key_name}"):
+                return False, "Keyboard action cancelled by the local operator."
+            keys = [part.strip().lower() for part in key_name.split("+")]
+            allowed_keys = {"ctrl", "alt", "shift", "win", "enter", "tab", "esc", "escape", "space", "backspace", "delete", "home", "end", "up", "down", "left", "right", "pageup", "pagedown", "c", "v", "a", "s", "w", "f", "t", "r"}
+            if any(key not in allowed_keys for key in keys):
+                raise ValueError("Key shortcut contains an unsupported key.")
+            if len(keys) == 1:
+                pyautogui.press(keys[0])
+            else:
+                pyautogui.hotkey(*keys)
+            return False, f"Pressed {key_name}."
         if action.action_type == "SCROLL":
             direction = p.get("direction", "down")
             if direction not in {"up", "down"}:

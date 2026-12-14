@@ -249,7 +249,7 @@ async function retrieveMindmatesMemories(userId:string,query:string){
   const condition=terms.map((_:string,index:number)=>'content ILIKE $'+(index+2)).join(' OR ');
   return (await db!.query('SELECT id,memory_type,content,importance,0 AS score FROM mindmates_memories WHERE user_id=$1 AND importance >= 0.3 AND ('+condition+') ORDER BY importance DESC,last_accessed DESC LIMIT 5',[userId,...terms.map((word:string)=>'%'+word+'%')])).rows;
 }
-\napp.get('/api/modules/mindmates/knowledge',async(req,res)=>{
+app.get('/api/modules/mindmates/knowledge',async(req,res)=>{
   try{
     const user=await moduleUser(req,res);if(!user)return;
     const r=await db!.query('SELECT document_id AS id,title,COUNT(*)::int AS chunks,MIN(created_at) AS created_at FROM mindmates_knowledge WHERE user_id=$1 GROUP BY document_id,title ORDER BY MIN(created_at) DESC LIMIT 100',[user.id]);
@@ -379,7 +379,8 @@ app.post('/api/modules/mindmates/chat',async(req,res)=>{
     const message=req.body?.message;
     if(typeof message!=='string'||!message.trim()||message.length>8000)return res.status(400).json({error:'Message must be between 1 and 8,000 characters.'});
     const crisis=detectMindmatesCrisis(message);
-    const durableMemories=crisis.crisis?[]:await retrieveMindmatesMemories(user.id,message);\n    const memoryContext=durableMemories.length?'\n\nRelevant remembered context (may be incomplete; do not assume it is current):\n'+durableMemories.map((item:any)=>'['+item.memory_type+'] '+item.content).join('\n'):'';
+    const durableMemories=crisis.crisis?[]:await retrieveMindmatesMemories(user.id,message);
+    const memoryContext=durableMemories.length?'\n\nRelevant remembered context (may be incomplete; do not assume it is current):\n'+durableMemories.map((item:any)=>'['+item.memory_type+'] '+item.content).join('\n'):'';
     const recent=await db!.query("SELECT role,content FROM module_chat_messages WHERE user_id=$1 AND module='mindmates' ORDER BY created_at DESC LIMIT 12",[user.id]);
     const history=recent.rows.reverse().map((item:any)=>({role:item.role,content:item.content}));
     let reply:string;
@@ -422,7 +423,7 @@ app.post('/api/modules/mindmates/memory/session',async(req,res)=>{
     await saveMindmatesMemory(user.id,'summary',summary,0.6);return res.json({saved:true});
   }catch{return res.status(502).json({error:'Could not save MindMates session summary.'});}
 });
-\napp.post('/api/modules/glimmer/chat',async(req,res)=>{
+app.post('/api/modules/glimmer/chat',async(req,res)=>{
   try {
     const user=await moduleUser(req,res);if(!user)return;
     const message=req.body?.message;

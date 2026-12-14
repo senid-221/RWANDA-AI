@@ -6,6 +6,10 @@ import rateLimit from 'express-rate-limit';
 import { randomUUID, createHash } from 'node:crypto';
 import { resolve, posix } from 'node:path';
 import { Pool } from 'pg';
+import JSZip from 'jszip';
+import multer from 'multer';
+import { mkdirSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { Sandbox } from 'e2b';
 
 type Workspace = Map<string, string>;
@@ -17,7 +21,7 @@ const sandboxes = new Map<string, { sandbox: InstanceType<typeof Sandbox>; expir
 let dbReady: Promise<void> | null = null;
 async function ensureDatabase() {
   if (!db) return;
-  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path))"); })();
+  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path)); CREATE TABLE IF NOT EXISTS module_carts (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS module_cart_items (id UUID PRIMARY KEY, cart_id UUID NOT NULL REFERENCES module_carts(id) ON DELETE CASCADE, product_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price NUMERIC(12,2) NOT NULL CHECK(unit_price > 0), added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(cart_id, product_id)); CREATE TABLE IF NOT EXISTS module_assets (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, filename TEXT NOT NULL, stored_path TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'uploaded', output_path TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_assets_user_idx ON module_assets(user_id, created_at DESC)"); })();
   await dbReady;
 }
 async function persistFile(workspaceId: string, path: string, content: string) {
@@ -146,8 +150,163 @@ const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173').spli
 app.disable('x-powered-by');
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin(origin, callback) { if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) return callback(null, true); return callback(new Error('Origin not allowed by CORS')); } }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '24mb' }));
 app.use('/api/', rateLimit({ windowMs: 60_000, limit: 45, standardHeaders: 'draft-7', legacyHeaders: false }));
+
+
+const moduleUploadDir = resolve(process.env.MODULE_UPLOAD_DIR || '/tmp/rwanda-ai-batchclip');
+mkdirSync(moduleUploadDir, { recursive: true });
+const moduleUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, moduleUploadDir),
+    filename: (_req, file, cb) => cb(null, randomUUID() + (file.originalname.match(/\.[a-z0-9]{1,8}$/i)?.[0] || '.video')),
+  }),
+  limits: { fileSize: 150 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => cb(null, file.mimetype.startsWith('video/')),
+});
+async function moduleUser(req: express.Request, res: express.Response) {
+  const user = await currentUser(req);
+  if (!user) { res.status(401).json({ error: 'Sign in to use Rwanda AI modules.' }); return null; }
+  return user;
+}
+async function cartPayload(cartId: string, userId: string) {
+  const cartResult = await db!.query('SELECT id,status,created_at,updated_at FROM module_carts WHERE id=$1 AND user_id=$2', [cartId,userId]);
+  if (!cartResult.rowCount) return null;
+  const items = await db!.query('SELECT id,product_id,quantity,unit_price,added_at,(quantity*unit_price)::numeric(12,2) AS total FROM module_cart_items WHERE cart_id=$1 ORDER BY added_at', [cartId]);
+  const total = items.rows.reduce((sum: number, item: any) => sum + Number(item.total), 0);
+  return { ...cartResult.rows[0], items: items.rows, total: total.toFixed(2) };
+}
+app.get('/api/modules/status', async (req,res) => {
+  try {
+    const user=await moduleUser(req,res); if(!user)return;
+    return res.json({ modules: {
+      mindmates: Boolean(process.env.GEMINI_API_KEY),
+      glimmer: Boolean(process.env.GEMINI_API_KEY),
+      batchclip: Boolean(process.env.DATABASE_URL),
+      cart: Boolean(db),
+      tts: Boolean(process.env.ZHIPU_API_KEY),
+      epub: true,
+    }});
+  } catch { return res.status(503).json({error:'Module status unavailable.'}); }
+});
+async function moduleGeminiReply(message: string, systemInstruction: string) {
+  const apiKey=process.env.GEMINI_API_KEY;
+  if(!apiKey) throw new Error('Gemini is not configured. Add GEMINI_API_KEY on Render.');
+  const upstream=await fetch(GEMINI_API_URL,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({model:GEMINI_MODEL,input:message,system_instruction:systemInstruction}),signal:AbortSignal.timeout(60000)});
+  const data:any=await upstream.json().catch(()=>({}));
+  if(!upstream.ok) throw new Error('Gemini request failed. Check GEMINI_API_KEY and GEMINI_MODEL.');
+  const output=[...(data.steps||[])].reverse().find((step:any)=>step.type==='model_output');
+  return output?.content?.filter((part:any)=>part.type==='text').map((part:any)=>part.text||'').join('\n') || 'Nta gisubizo cyabonetse.';
+}
+app.post('/api/modules/mindmates/chat',async(req,res)=>{
+  try {
+    const user=await moduleUser(req,res);if(!user)return;
+    const message=req.body?.message;
+    if(typeof message!=='string'||!message.trim()||message.length>8000)return res.status(400).json({error:'Message must be between 1 and 8,000 characters.'});
+    const reply=await moduleGeminiReply(message,[
+      'You are MindMates, a warm and careful emotional-support companion. Match the user language, including Kinyarwanda, English, or French.',
+      'Listen empathetically, keep answers concise, and use gentle CBT-inspired reflection without diagnosing, prescribing, or claiming to be a licensed therapist.',
+      'If the user may be in immediate danger or expresses self-harm/suicide intent, prioritize immediate safety: encourage contacting local emergency services, going to the nearest hospital, and reaching a trusted person now. Ask whether they are in immediate danger. Do not provide unsupported hotline numbers.',
+      'Never replace professional mental-health care. Do not claim memory across sessions unless supplied in the current request.'
+    ].join('\n'));
+    return res.json({reply,provider:'Gemini'});
+  }catch(e){return res.status(502).json({error:e instanceof Error?e.message:'MindMates request failed.'});}
+});
+app.post('/api/modules/glimmer/chat',async(req,res)=>{
+  try {
+    const user=await moduleUser(req,res);if(!user)return;
+    const message=req.body?.message;
+    if(typeof message!=='string'||!message.trim()||message.length>8000)return res.status(400).json({error:'Task description is required (max 8,000 characters).'});
+    const reply=await moduleGeminiReply(message,[
+      'You are Glimmer, an AI task-planning agent. Respond in the user language.',
+      'Break goals into clear steps, identify required tools and risks, and request explicit user confirmation before consequential actions.',
+      'This hosted module is planning-only: it cannot see the user desktop, capture screenshots, click controls, or run local GUI automation. Never claim to have performed such actions.',
+      'Offer a safe execution checklist and state what integrations would be needed.'
+    ].join('\n'));
+    return res.json({reply,mode:'planning-only',provider:'Gemini'});
+  }catch(e){return res.status(502).json({error:e instanceof Error?e.message:'Glimmer request failed.'});}
+});
+app.post('/api/modules/cart',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;await ensureDatabase();const id=randomUUID();await db!.query("INSERT INTO module_carts(id,user_id) VALUES($1,$2)",[id,user.id]);return res.status(201).json(await cartPayload(id,user.id));}
+  catch(e){return res.status(503).json({error:e instanceof Error?e.message:'Could not create cart.'});}
+});
+app.get('/api/modules/cart/:id',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;const cart=await cartPayload(req.params.id,user.id);if(!cart)return res.status(404).json({error:'Cart not found.'});return res.json(cart);}
+  catch{return res.status(503).json({error:'Cart storage unavailable.'});}
+});
+app.post('/api/modules/cart/:id/items',async(req,res)=>{
+  try{
+    const user=await moduleUser(req,res);if(!user)return;const cart=await cartPayload(req.params.id,user.id);if(!cart)return res.status(404).json({error:'Cart not found.'});
+    const {productId,quantity=1,unitPrice}=req.body||{};
+    if(typeof productId!=='string'||!productId.trim()||productId.length>100||!Number.isInteger(quantity)||quantity<1||quantity>999||!Number.isFinite(Number(unitPrice))||Number(unitPrice)<=0)return res.status(400).json({error:'Provide productId, positive unitPrice and quantity (1–999).'});
+    await db!.query('INSERT INTO module_cart_items(id,cart_id,product_id,quantity,unit_price) VALUES($1,$2,$3,$4,$5) ON CONFLICT(cart_id,product_id) DO UPDATE SET quantity=module_cart_items.quantity+EXCLUDED.quantity,unit_price=EXCLUDED.unit_price',[randomUUID(),req.params.id,productId.trim(),quantity,Number(unitPrice)]);
+    await db!.query('UPDATE module_carts SET updated_at=NOW() WHERE id=$1',[req.params.id]);
+    return res.json(await cartPayload(req.params.id,user.id));
+  }catch(e){return res.status(503).json({error:e instanceof Error?e.message:'Could not update cart.'});}
+});
+app.delete('/api/modules/cart/:cartId/items/:itemId',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;const cart=await cartPayload(req.params.cartId,user.id);if(!cart)return res.status(404).json({error:'Cart not found.'});await db!.query('DELETE FROM module_cart_items WHERE id=$1 AND cart_id=$2',[req.params.itemId,req.params.cartId]);await db!.query('UPDATE module_carts SET updated_at=NOW() WHERE id=$1',[req.params.cartId]);return res.json(await cartPayload(req.params.cartId,user.id));}
+  catch{return res.status(503).json({error:'Could not remove cart item.'});}
+});
+app.post('/api/modules/epub/convert',async(req,res)=>{
+  try{
+    const user=await moduleUser(req,res);if(!user)return;
+    const {filename,data}=req.body||{};
+    if(typeof filename!=='string'||!filename.toLowerCase().endsWith('.epub')||typeof data!=='string'||data.length>20*1024*1024)return res.status(400).json({error:'Upload a valid EPUB file smaller than 15 MB.'});
+    const buffer=Buffer.from(data,'base64');if(buffer.length>15*1024*1024)return res.status(413).json({error:'EPUB file exceeds 15 MB.'});
+    const zip=await JSZip.loadAsync(buffer);
+    const container=await zip.file('META-INF/container.xml')?.async('text');
+    const opfPath=container?.match(/full-path=["']([^"']+)["']/i)?.[1];
+    if(!opfPath)return res.status(400).json({error:'EPUB package metadata was not found.'});
+    const opf=await zip.file(opfPath)?.async('text');if(!opf)return res.status(400).json({error:'EPUB package document is missing.'});
+    const base=opfPath.includes('/')?opfPath.slice(0,opfPath.lastIndexOf('/')+1):'';
+    const manifest=new Map<string,string>();
+    for(const m of opf.matchAll(/<item\b([^>]*)\/?\s*>/gi)){const id=m[1].match(/\bid=["']([^"']+)["']/i)?.[1];const href=m[1].match(/\bhref=["']([^"']+)["']/i)?.[1];if(id&&href)manifest.set(id,base+decodeURIComponent(href));}
+    const spine=[...opf.matchAll(/<itemref\b[^>]*\bidref=["']([^"']+)["'][^>]*\/?\s*>/gi)].map(m=>m[1]);
+    const chunks:string[]=[];
+    for(const id of spine){const path=manifest.get(id);if(!path)continue;const html=await zip.file(path)?.async('text');if(!html)continue;const clean=html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,' ').replace(/<\/(p|div|h[1-6]|li|br|section|article)>/gi,'\n').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n\n').trim();if(clean)chunks.push(clean);}
+    const fullText=chunks.join('\n\n');if(!fullText)return res.status(422).json({error:'No readable text was found in this EPUB.'});
+    const chapterPattern=/(?:^|\n)\s*((?:chapter|part)\s+\d+[^\n]*|第[0-9一二三四五六七八九十百千]+[章节卷][^\n]*|序章[^\n]*|Prologue[^\n]*)/gim;
+    const matches=[...fullText.matchAll(chapterPattern)];const chapters=matches.map((m,i)=>({title:m[1].trim(),start:m.index||0,end:i+1<matches.length?(matches[i+1].index||fullText.length):fullText.length})).map(c=>({title:c.title,text:fullText.slice(c.start,c.end).trim()}));
+    return res.json({filename,characters:fullText.length,chapterCount:chapters.length,text:fullText.slice(0,1_500_000),chapters:chapters.slice(0,500)});
+  }catch(e){return res.status(400).json({error:e instanceof Error?e.message:'Could not parse EPUB.'});}
+});
+app.post('/api/modules/tts',async(req,res)=>{
+  try{
+    const user=await moduleUser(req,res);if(!user)return;
+    const {text,voice='female'}=req.body||{};
+    if(typeof text!=='string'||!text.trim()||text.length>5000)return res.status(400).json({error:'Text must be between 1 and 5,000 characters per generation.'});
+    if(!process.env.ZHIPU_API_KEY)return res.status(503).json({error:'NovelTTS needs ZHIPU_API_KEY. Add it to the server environment.'});
+    const base=(process.env.ZHIPU_API_BASE||'https://open.bigmodel.cn/api/paas/v4/').replace(/\/?$/,'/');
+    const upstream=await fetch(base+'audio/speech',{method:'POST',headers:{Authorization:'Bearer '+process.env.ZHIPU_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:'glm-tts',input:text,voice:voice==='male'?'male':'female',speed:1,volume:1,response_format:'wav'}),signal:AbortSignal.timeout(90000)});
+    if(!upstream.ok){console.error('Zhipu TTS returned',upstream.status);return res.status(502).json({error:'GLM-TTS provider failed. Check ZHIPU_API_KEY and provider quota.'});}
+    const audio=Buffer.from(await upstream.arrayBuffer());res.setHeader('Content-Type','audio/wav');res.setHeader('Content-Disposition','attachment; filename="rwanda-ai-audio.wav"');return res.send(audio);
+  }catch(e){return res.status(502).json({error:e instanceof Error?e.message:'TTS generation failed.'});}
+});
+app.post('/api/modules/batchclip/upload',moduleUpload.single('file'),async(req,res)=>{
+  try{
+    const user=await moduleUser(req,res);if(!user)return;
+    const file=req.file;if(!file)return res.status(400).json({error:'Choose a supported video file (maximum 150 MB).'});
+    const id=randomUUID();await db!.query('INSERT INTO module_assets(id,user_id,filename,stored_path,mime_type,size_bytes) VALUES($1,$2,$3,$4,$5,$6)',[id,user.id,file.originalname.slice(0,240),file.path,file.mimetype,file.size]);
+    return res.status(201).json({asset:{id,filename:file.originalname,size:file.size,status:'uploaded'}});
+  }catch(e){return res.status(503).json({error:e instanceof Error?e.message:'Video upload failed.'});}
+});
+app.get('/api/modules/batchclip/assets',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;const r=await db!.query('SELECT id,filename,mime_type,size_bytes AS size,status,created_at FROM module_assets WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100',[user.id]);return res.json({assets:r.rows});}
+  catch{return res.status(503).json({error:'Could not load video assets.'});}
+});
+app.post('/api/modules/batchclip/:id/process',async(req,res)=>{
+  try{
+    const user=await moduleUser(req,res);if(!user)return;
+    const r=await db!.query('SELECT id,stored_path,filename FROM module_assets WHERE id=$1 AND user_id=$2',[req.params.id,user.id]);if(!r.rowCount)return res.status(404).json({error:'Video asset not found.'});
+    const output=resolve(moduleUploadDir,randomUUID()+'_processed.mp4');
+    const child=spawn('ffmpeg',['-y','-i',r.rows[0].stored_path,'-c:v','libx264','-preset','veryfast','-crf','23','-c:a','aac',output],{stdio:'ignore'});
+    const code=await new Promise<number| null>((resolvePromise,reject)=>{child.on('error',reject);child.on('close',resolvePromise);});
+    if(code!==0)return res.status(503).json({error:'FFmpeg is not installed or video processing failed. Install FFmpeg in the deployment image.'});
+    await db!.query("UPDATE module_assets SET status='processed',output_path=$1 WHERE id=$2",[output,req.params.id]);
+    return res.json({processed:true,filename:r.rows[0].filename,output:'Processed video saved in temporary module storage.'});
+  }catch(e){return res.status(503).json({error:e instanceof Error?e.message:'Video processing failed.'});}
+});
 
 app.get('/api/health', (_req, res) => res.json({
   status: 'ok', service: 'rwanda-ai-api', provider: 'Google Gemini', model: GEMINI_MODEL,

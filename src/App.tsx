@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Editor from '@monaco-editor/react';
+import Modules from './Modules';
 import { Activity, ArrowUp, Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Code2, Command, FileCode2, FileJson, Folder, GitBranch, GitCommit, Globe2, History, LayoutGrid, Menu, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Search, Settings, ShieldCheck, Sparkles, Terminal, WandSparkles, X, Save } from 'lucide-react';
 
 type Message = { role: 'assistant' | 'user'; text: string };
@@ -28,6 +29,7 @@ export default function App() {
   ]);
   const [notice, setNotice] = useState(true);
   const [mobileNav, setMobileNav] = useState(false);
+  const [showModules, setShowModules] = useState(false);
   const [sending, setSending] = useState(false);
   const [aiConfigured, setAiConfigured] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
@@ -142,10 +144,12 @@ export default function App() {
 
   if (authLoading) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark"><Sparkles size={20}/></div><h1>RWANDA<span>.AI</span></h1><p>Preparing your secure workspace…</p></div></div>;
   if (!authUser) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark"><Sparkles size={20}/></div><span className="build-tag">RWANDA AI STUDIO</span><h1>Build your next idea<span>.</span></h1><p>Injira ukoresheje konti ya Google kugira ngo ubike imishinga yawe kandi uyikoreshe aho uri hose.</p>{googleConfigured ? <a className="google-signin" href="/api/auth/google"><span className="google-g">G</span> Continue with Google</a> : <div className="auth-warning">Google sign-in irategurwa. Ongeraho GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET na DATABASE_URL muri server environment.</div>}<small>Workspace yawe ibikwa kuri konti yawe. Abandi ntibashobora kuyigeraho.</small></div></div>;
+  if (showModules) return <Modules onBack={() => setShowModules(false)} />;
+
   return <div className="studio-shell">
     <header className="topbar">
       <div className="brand"><button className="icon-btn mobile-only" onClick={() => setMobileNav(!mobileNav)} aria-label="Toggle menu"><Menu size={17}/></button><div className="brand-mark"><Sparkles size={17}/></div><span>RWANDA<span className="brand-light">.AI</span></span><span className="build-tag">STUDIO</span></div>
-      <div className="top-center"><div className="branch-pill"><GitBranch size={13}/> main <ChevronDown size={12}/></div><button className="command-search"><Search size={14}/><span>Search files, commands...</span><kbd>Ctrl K</kbd></button></div>
+      <div className="top-center"><div className="branch-pill"><GitBranch size={13}/> main <ChevronDown size={12}/></div><button className="command-search" onClick={() => setShowModules(true)}><LayoutGrid size={14}/><span>All AI modules...</span><kbd>Open</kbd></button></div>
       <div className="top-actions"><div className="collab"><span className="avatar avatar-a">R</span><span className="avatar avatar-b">A</span><span className="avatar avatar-c">+</span><small>Workspace</small></div><button className="icon-btn" title="Notifications"><Bell size={16}/></button><button className="icon-btn" title="Settings"><Settings size={16}/></button><div className="profile">{authUser.name.slice(0,2).toUpperCase()}</div><button className="icon-btn" title="Sign out" onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); setAuthUser(null); }}><X size={15}/></button></div>
     </header>
     <div className="main-layout">
@@ -156,7 +160,7 @@ export default function App() {
           <div className="tree-line"><ChevronDown size={13}/><Folder size={14} className="folder-icon"/> <b>rwanda-ai</b></div>
           {workspaceFiles.map(path => <button key={path} className={`file-line ${activeFile === path ? 'file-active' : ''}`} onClick={() => openWorkspaceFile(path)}><span className="indent"/>{path.endsWith('.json') ? <FileJson size={14} className="json-icon"/> : <FileCode2 size={14} className="ts-icon"/>}{path}</button>)}
         </div>
-        <div className="sidebar-bottom"><div className="side-bottom-title">RWANDA AI WORKSPACE</div><div className="side-bottom-links"><button><LayoutGrid size={13}/> Extensions</button><button><Globe2 size={13}/> Rwanda context</button></div><div className="connected"><span className="pulse-dot"/> Local workspace</div></div>
+        <div className="sidebar-bottom"><div className="side-bottom-title">RWANDA AI WORKSPACE</div><div className="side-bottom-links"><button onClick={() => setShowModules(true)}><LayoutGrid size={13}/> AI Modules</button><button><Globe2 size={13}/> Rwanda context</button></div><div className="connected"><span className="pulse-dot"/> Local workspace</div></div>
       </aside>
       <main className="work-area">
         <div className="editor-tabs"><div className="tab active-tab">{fileIcon}<span>{activeTab}</span><X size={12}/></div><button className="tab-plus"><Plus size={14}/></button><div className="editor-breadcrumb">src <ChevronRight size={12}/> {activeFile}</div><button className="icon-btn editor-more"><MoreHorizontal size={16}/></button></div>

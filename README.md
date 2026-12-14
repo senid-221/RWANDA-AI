@@ -7,10 +7,10 @@ An AI-powered development workspace designed around the needs of Rwanda and the 
 - React + TypeScript + Vite frontend
 - Dark violet IDE-inspired workspace and responsive layout
 - Monaco code editor and workspace navigation
-- AI assistant connected to a server-side chat API
-- Express API with health check, request validation, rate limiting, CORS and security headers
-- OpenAI-compatible provider configuration (API key remains server-side)
-- Kinyarwanda-first assistant instructions with English and French support
+- Express API with health check, input validation, rate limiting, CORS and security headers
+- Google Gemini integration through the official Gemini Interactions REST API
+- Stateful multi-turn conversations using `previous_interaction_id`
+- Kinyarwanda-first system instructions with English and French support
 
 ## Local development
 
@@ -24,30 +24,41 @@ npm run dev
 
 The Vite frontend runs on port 5173 and proxies `/api` requests to the API server on port 3001.
 
-## Configure an AI provider
+## Configure Google Gemini
 
-Set these values in the server environment or local `.env` file:
+1. Create or select a project in Google AI Studio.
+2. Create a Gemini API key in Google AI Studio.
+3. Add the key to the server environment as `GEMINI_API_KEY`.
+4. Optionally set `GEMINI_MODEL` (default: `gemini-3.8-flash`).
 
-- `AI_API_KEY`: secret provider key
-- `AI_BASE_URL`: OpenAI-compatible API base URL (default: `https://api.openai.com/v1`)
-- `AI_MODEL`: model identifier (default: `gpt-4o-mini`)
-- `CORS_ORIGIN`: allowed frontend origins, comma-separated
+Never put the key in browser code or use a `VITE_` prefix. Never commit `.env`.
 
-Never use a `VITE_` prefix for secret values. Do not commit `.env`.
+Official references:
+- Gemini Interactions API: https://ai.google.dev/gemini-api/docs/interactions
+- Google Gen AI SDK and API overview: https://googleapis.github.io/js-genai/
 
 ## Production deployment (Render)
 
 - Build command: `npm install && npm run build`
 - Start command: `npm start`
-- Add `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` and `CORS_ORIGIN` as Render environment variables.
+- Add `GEMINI_API_KEY`, `GEMINI_MODEL` and `CORS_ORIGIN` as Render environment variables.
 - The Express server serves the built frontend from `dist` and exposes the API under `/api`.
 
 ## API
 
-- `GET /api/health` — service status and whether the AI provider is configured.
-- `POST /api/chat` — sends conversation messages to the configured OpenAI-compatible chat-completions endpoint.
+- `GET /api/health` — service status, provider, model and key configuration status (never returns the key).
+- `POST /api/chat` — sends the latest user message to Gemini and continues the conversation using its interaction ID.
 
-## Architecture roadmap
+Example request:
+
+```json
+{
+  "messages": [{ "role": "user", "content": "Muraho Rwanda AI" }],
+  "previousInteractionId": null
+}
+```
+
+## Roadmap
 
 1. Agent runtime with approval-gated tools and isolated execution.
 2. Project/file workspace APIs and sandboxed terminal.
@@ -58,7 +69,7 @@ Never use a `VITE_` prefix for secret values. Do not commit `.env`.
 
 ## Security principles
 
-- Provider API keys stay on the server.
+- Gemini API keys stay on the server.
 - Terminal commands, file writes, deployments and external actions must require explicit approval.
 - Project execution must use isolated, disposable sandboxes.
 - Keep audit logs and configurable data retention.
@@ -66,4 +77,4 @@ Never use a `VITE_` prefix for secret values. Do not commit `.env`.
 
 ## Status
 
-The first frontend and AI gateway foundation are committed. Authentication, database persistence, full coding-agent tools, sandboxed terminal, and external integrations are not yet implemented.
+Gemini chat integration is implemented in the API and UI. A valid Google AI Studio API key must be configured in the deployment environment before live Gemini responses work. Authentication, database persistence, full coding-agent tools, sandboxed terminal, and external integrations are still pending.

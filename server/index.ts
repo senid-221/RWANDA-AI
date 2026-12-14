@@ -67,6 +67,16 @@ app.get('/api/workspace', (req, res) => {
   const pending = [...(proposals.get(id)?.values() || [])].map(({ id: proposalId, path, createdAt }) => ({ id: proposalId, path, createdAt }));
   res.json({ files: [...workspace.keys()].sort(), proposals: pending });
 });
+app.post('/api/workspace/create', (req, res) => {
+  const id = (req as express.Request & { workspaceId: string }).workspaceId;
+  try {
+    const path = safePath(req.body?.path);
+    if (getWorkspace(id).has(path)) return res.status(409).json({ error: 'A file with that path already exists.' });
+    if (getWorkspace(id).size >= 200) return res.status(409).json({ error: 'Workspace file limit reached.' });
+    getWorkspace(id).set(path, '');
+    return res.status(201).json({ created: true, path });
+  } catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid file path.' }); }
+});
 app.get('/api/workspace/file', (req, res) => {
   try {
     const id = (req as express.Request & { workspaceId: string }).workspaceId;

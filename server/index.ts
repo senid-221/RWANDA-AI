@@ -8,6 +8,8 @@ import { resolve, posix } from 'node:path';
 import { Pool } from 'pg';
 import JSZip from 'jszip';
 import multer from 'multer';
+import pdfParse from 'pdf-parse';
+import mammoth from 'mammoth';
 import { mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { Sandbox } from 'e2b';
@@ -164,6 +166,14 @@ const moduleUpload = multer({
   limits: { fileSize: 150 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => cb(null, file.mimetype.startsWith('video/')),
 });
+const mindmatesDocumentUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 12 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    const ext = file.originalname.toLowerCase().split('.').pop();
+    cb(null, ext === 'pdf' || ext === 'docx' || ext === 'txt');
+  },
+});
 async function moduleUser(req: express.Request, res: express.Response) {
   const user = await currentUser(req);
   if (!user) { res.status(401).json({ error: 'Sign in to use Rwanda AI modules.' }); return null; }
@@ -210,29 +220,62 @@ app.get('/api/modules/mindmates/knowledge',async(req,res)=>{
     return res.json({documents:r.rows});
   }catch{return res.status(503).json({error:'MindMates knowledge base is unavailable.'});}
 });
+async function storeMindmatesKnowledge(userId:string,title:string,content:string){
+  const docId=randomUUID();const chunkSize=1400;const overlap=180;let index=0;
+  const client=await db!.connect();
+  try{
+    await client.query('BEGIN');
+    for(let start=0;start<content.length;start+=chunkSize-overlap){
+      const chunk=content.slice(start,start+chunkSize).trim();if(!chunk)continue;
+      const embedding=await embedMindmatesText(title+'\\n'+chunk);
+      if(embedding){
+        await client.query('INSERT INTO mindmates_knowledge(id,document_id,user_id,title,chunk_index,content,embedding) VALUES($1,$2,$3,$4,$5,$6,$7::vector)',[randomUUID(),docId,userId,title,index++,chunk,'['+embedding.join(',')+']']);
+      }else{
+        await client.query('INSERT INTO mindmates_knowledge(id,document_id,user_id,title,chunk_index,content) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),docId,userId,title,index++,chunk]);
+      }
+    }
+    await client.query('COMMIT');
+    return {id:docId,title,chunks:index,semantic:mindmatesVectorReady};
+  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+}
 app.post('/api/modules/mindmates/knowledge',async(req,res)=>{
   try{
     const user=await moduleUser(req,res);if(!user)return;
     const title=typeof req.body?.title==='string'?req.body.title.trim():'';
     const content=typeof req.body?.content==='string'?req.body.content.trim():'';
     if(!title||title.length>180||!content||content.length>100000)return res.status(400).json({error:'Provide a title (max 180 characters) and text (max 100,000 characters).'});
-    const docId=randomUUID();const chunkSize=1400;const overlap=180;let index=0;
-    const client=await db!.connect();
-    try{
-      await client.query('BEGIN');
-      for(let start=0;start<content.length;start+=chunkSize-overlap){
-        const chunk=content.slice(start,start+chunkSize).trim();if(!chunk)continue;
-        const embedding=await embedMindmatesText(title+'\\n'+chunk);
-        if(embedding){
-          await client.query('INSERT INTO mindmates_knowledge(id,document_id,user_id,title,chunk_index,content,embedding) VALUES($1,$2,$3,$4,$5,$6,$7::vector)',[randomUUID(),docId,user.id,title,index++,chunk,'['+embedding.join(',')+']']);
-        }else{
-          await client.query('INSERT INTO mindmates_knowledge(id,document_id,user_id,title,chunk_index,content) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),docId,user.id,title,index++,chunk]);
-        }
-      }
-      await client.query('COMMIT');
-    }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
-    return res.status(201).json({id:docId,title,chunks:index,semantic:mindmatesVectorReady});
+    const saved=await storeMindmatesKnowledge(user.id,title,content);
+    return res.status(201).json(saved);
   }catch(e){return res.status(503).json({error:e instanceof Error?e.message:'Could not add knowledge document.'});}
+});
+app.post('/api/modules/mindmates/knowledge/upload',async(req,res)=>{
+  const user=await moduleUser(req,res);if(!user)return;
+  mindmatesDocumentUpload.single('file')(req,res,async(error:any)=>{
+    if(error)return res.status(400).json({error:error.message||'Could not upload document.'});
+    try{
+      const file=req.file;
+      if(!file)return res.status(400).json({error:'Choose a PDF, DOCX or TXT file (max 12 MB).'});
+      const ext=file.originalname.toLowerCase().split('.').pop();
+      let extracted='';
+      if(ext==='pdf'){
+        const parsed=await pdfParse(file.buffer);
+        extracted=parsed.text||'';
+      }else if(ext==='docx'){
+        const parsed=await mammoth.extractRawText({buffer:file.buffer});
+        extracted=parsed.value||'';
+      }else if(ext==='txt'){
+        extracted=file.buffer.toString('utf8');
+      }else{
+        return res.status(415).json({error:'Only PDF, DOCX and TXT files are supported.'});
+      }
+      const content=extracted.replace(/\\u0000/g,'').trim();
+      if(!content)return res.status(422).json({error:'No readable text was found in this document. Scanned PDFs need OCR first.'});
+      if(content.length>100000)return res.status(413).json({error:'Extracted text is too long. Maximum is 100,000 characters.'});
+      const title=file.originalname.replace(/\\.(pdf|docx|txt)$/i,'').slice(0,180)||'Uploaded document';
+      const saved=await storeMindmatesKnowledge(user.id,title,content);
+      return res.status(201).json({...saved,filename:file.originalname,characters:content.length});
+    }catch(e){return res.status(422).json({error:e instanceof Error?e.message:'Could not read this document.'});}
+  });
 });
 app.delete('/api/modules/mindmates/knowledge/:id',async(req,res)=>{
   try{

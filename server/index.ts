@@ -21,7 +21,7 @@ const sandboxes = new Map<string, { sandbox: InstanceType<typeof Sandbox>; expir
 let dbReady: Promise<void> | null = null;
 async function ensureDatabase() {
   if (!db) return;
-  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path)); CREATE TABLE IF NOT EXISTS module_carts (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS module_cart_items (id UUID PRIMARY KEY, cart_id UUID NOT NULL REFERENCES module_carts(id) ON DELETE CASCADE, product_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price NUMERIC(12,2) NOT NULL CHECK(unit_price > 0), added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(cart_id, product_id)); CREATE TABLE IF NOT EXISTS module_assets (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, filename TEXT NOT NULL, stored_path TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'uploaded', output_path TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_assets_user_idx ON module_assets(user_id, created_at DESC); CREATE TABLE IF NOT EXISTS module_chat_messages (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, module TEXT NOT NULL CHECK(module IN ('mindmates','glimmer')), role TEXT NOT NULL CHECK(role IN ('user','assistant')), content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_chat_history_idx ON module_chat_messages(user_id,module,created_at); CREATE TABLE IF NOT EXISTS mindmates_knowledge (id UUID PRIMARY KEY, document_id UUID NOT NULL, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, title TEXT NOT NULL, chunk_index INTEGER NOT NULL, content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS mindmates_knowledge_user_idx ON mindmates_knowledge(user_id,document_id); CREATE INDEX IF NOT EXISTS mindmates_knowledge_search_idx ON mindmates_knowledge USING GIN (to_tsvector('simple', content))"); })();
+  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path)); CREATE TABLE IF NOT EXISTS module_carts (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS module_cart_items (id UUID PRIMARY KEY, cart_id UUID NOT NULL REFERENCES module_carts(id) ON DELETE CASCADE, product_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price NUMERIC(12,2) NOT NULL CHECK(unit_price > 0), added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(cart_id, product_id)); CREATE TABLE IF NOT EXISTS module_assets (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, filename TEXT NOT NULL, stored_path TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'uploaded', output_path TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_assets_user_idx ON module_assets(user_id, created_at DESC); CREATE TABLE IF NOT EXISTS module_chat_messages (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, module TEXT NOT NULL CHECK(module IN ('mindmates','glimmer')), role TEXT NOT NULL CHECK(role IN ('user','assistant')), content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_chat_history_idx ON module_chat_messages(user_id,module,created_at); CREATE TABLE IF NOT EXISTS mindmates_knowledge (id UUID PRIMARY KEY, document_id UUID NOT NULL, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, title TEXT NOT NULL, chunk_index INTEGER NOT NULL, content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS mindmates_knowledge_user_idx ON mindmates_knowledge(user_id,document_id); CREATE INDEX IF NOT EXISTS mindmates_knowledge_search_idx ON mindmates_knowledge USING GIN (to_tsvector('simple', content)); try { await db.query('CREATE EXTENSION IF NOT EXISTS vector'); await db.query('ALTER TABLE mindmates_knowledge ADD COLUMN IF NOT EXISTS embedding vector(768)'); await db.query('CREATE INDEX IF NOT EXISTS mindmates_knowledge_embedding_idx ON mindmates_knowledge USING hnsw (embedding vector_cosine_ops)'); mindmatesVectorReady=true; } catch (error) { console.warn('MindMates vector search unavailable; using full-text retrieval:', error instanceof Error ? error.message : 'unknown'); }"); })();
   await dbReady;
 }
 async function persistFile(workspaceId: string, path: string, content: string) {
@@ -181,6 +181,7 @@ app.get('/api/modules/status', async (req,res) => {
     const user=await moduleUser(req,res); if(!user)return;
     return res.json({ modules: {
       mindmates: Boolean(process.env.GEMINI_API_KEY && process.env.DATABASE_URL),
+      mindmatesSemanticSearch: mindmatesVectorReady,
       glimmer: Boolean(process.env.GEMINI_API_KEY),
       batchclip: Boolean(process.env.DATABASE_URL),
       cart: Boolean(db),
@@ -216,11 +217,21 @@ app.post('/api/modules/mindmates/knowledge',async(req,res)=>{
     const content=typeof req.body?.content==='string'?req.body.content.trim():'';
     if(!title||title.length>180||!content||content.length>100000)return res.status(400).json({error:'Provide a title (max 180 characters) and text (max 100,000 characters).'});
     const docId=randomUUID();const chunkSize=1400;const overlap=180;let index=0;
-    for(let start=0;start<content.length;start+=chunkSize-overlap){
-      const chunk=content.slice(start,start+chunkSize).trim();if(!chunk)continue;
-      await db!.query('INSERT INTO mindmates_knowledge(id,document_id,user_id,title,chunk_index,content) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),docId,user.id,title,index++,chunk]);
-    }
-    return res.status(201).json({id:docId,title,chunks:index});
+    const client=await db!.connect();
+    try{
+      await client.query('BEGIN');
+      for(let start=0;start<content.length;start+=chunkSize-overlap){
+        const chunk=content.slice(start,start+chunkSize).trim();if(!chunk)continue;
+        const embedding=await embedMindmatesText(title+'\\n'+chunk);
+        if(embedding){
+          await client.query('INSERT INTO mindmates_knowledge(id,document_id,user_id,title,chunk_index,content,embedding) VALUES($1,$2,$3,$4,$5,$6,$7::vector)',[randomUUID(),docId,user.id,title,index++,chunk,'['+embedding.join(',')+']']);
+        }else{
+          await client.query('INSERT INTO mindmates_knowledge(id,document_id,user_id,title,chunk_index,content) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),docId,user.id,title,index++,chunk]);
+        }
+      }
+      await client.query('COMMIT');
+    }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+    return res.status(201).json({id:docId,title,chunks:index,semantic:mindmatesVectorReady});
   }catch(e){return res.status(503).json({error:e instanceof Error?e.message:'Could not add knowledge document.'});}
 });
 app.delete('/api/modules/mindmates/knowledge/:id',async(req,res)=>{
@@ -231,7 +242,27 @@ app.delete('/api/modules/mindmates/knowledge/:id',async(req,res)=>{
     return res.json({deleted:true});
   }catch{return res.status(503).json({error:'Could not delete knowledge document.'});}
 });
+let mindmatesVectorReady=false;
+async function embedMindmatesText(value:string):Promise<number[]|null>{
+  const apiKey=process.env.GEMINI_API_KEY;
+  if(!apiKey||!mindmatesVectorReady)return null;
+  try{
+    const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({model:'models/gemini-embedding-001',content:{parts:[{text:value.slice(0,8000)}]},outputDimensionality:768}),signal:AbortSignal.timeout(15000)});
+    if(!response.ok)return null;
+    const data:any=await response.json();
+    const values=data.embedding?.values;
+    return Array.isArray(values)&&values.length===768&&values.every((n:any)=>Number.isFinite(n))?values:null;
+  }catch{return null;}
+}
 async function retrieveMindmatesKnowledge(userId:string,question:string){
+  const embedding=await embedMindmatesText(question);
+  if(embedding){
+    try{
+      const vector='['+embedding.join(',')+']';
+      const semantic=await db!.query('SELECT title,content,1-(embedding <=> $2::vector) AS score FROM mindmates_knowledge WHERE user_id=$1 AND embedding IS NOT NULL ORDER BY embedding <=> $2::vector LIMIT 5',[userId,vector]);
+      if(semantic.rows.length)return semantic.rows;
+    }catch(error){console.warn('MindMates semantic retrieval failed; falling back to text search:',error instanceof Error?error.message:'unknown');}
+  }
   const terms=question.trim().split(/\s+/).filter(Boolean).slice(0,12).join(' ');
   if(!terms)return [];
   const r=await db!.query("SELECT title,content,ts_rank(to_tsvector('simple',content),plainto_tsquery('simple',$2)) AS score FROM mindmates_knowledge WHERE user_id=$1 AND to_tsvector('simple',content) @@ plainto_tsquery('simple',$2) ORDER BY score DESC LIMIT 5",[userId,terms]);

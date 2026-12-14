@@ -192,7 +192,7 @@ app.post('/api/agent/run', async (req, res) => {
           const proposal = proposals.get(workspaceId)!.get(String(result.proposalId));
           if (proposal) allProposals.push({ id: proposal.id, path: proposal.path, createdAt: proposal.createdAt });
         }
-        return { type: 'function_result', call_id: call.id, name: call.name, result };
+        return { type: 'function_result', call_id: call.id, name: call.name, result: [{ type: 'text', text: JSON.stringify(result) }] };
       });
       body = { model: GEMINI_MODEL, tools: enabledAgentTools, input: results, previous_interaction_id: interaction.id };
     }

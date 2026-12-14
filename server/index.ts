@@ -222,7 +222,7 @@ async function saveMindmatesMemory(userId:string,type:MindmatesMemoryType,conten
 }
 async function extractMindmatesMemories(userId:string,userMessage:string,assistantMessage:string){
   if(userMessage.trim().length<10)return 0;
-  const prompt='Extract only durable facts explicitly stated by the user as JSON: {"memories":[{"type":"emotion|event|concern|relationship|coping|goal|insight","content":"brief third-person statement","importance":0.5,"emotion_valence":-0.5}]}. Max 3. Do not infer diagnoses or unstated sensitive facts. Return {"memories":[]} if nothing durable is present.\\nUSER: '+userMessage.slice(0,3500)+'\\nASSISTANT: '+assistantMessage.slice(0,2500);
+  const prompt='Extract only durable facts explicitly stated by the user as JSON: {"memories":[{"type":"emotion|event|concern|relationship|coping|goal|insight","content":"brief third-person statement","importance":0.5,"emotion_valence":-0.5}]}. Max 3. Do not infer diagnoses or unstated sensitive facts. Return {"memories":[]} if nothing durable is present.\nUSER: '+userMessage.slice(0,3500)+'\nASSISTANT: '+assistantMessage.slice(0,2500);
   try{
     const raw=await moduleGeminiReply(prompt,'You extract durable conversation memories for MindMates. Output valid JSON only. Never invent facts.');
     const clean=raw.trim().replace(/^\`\`\`(?:json)?/i,'').replace(/\`\`\`$/,'').trim();
@@ -244,7 +244,7 @@ async function retrieveMindmatesMemories(userId:string,query:string){
       if(found.rows.length){await db!.query('UPDATE mindmates_memories SET last_accessed=NOW(),access_count=access_count+1 WHERE user_id=$1 AND id=ANY($2::uuid[])',[userId,found.rows.map((row:any)=>row.id)]);return found.rows;}
     }
   }
-  const terms=query.toLowerCase().split(/[^\\p{L}\\p{N}]+/u).filter((word:string)=>word.length>1).slice(0,6);
+  const terms=query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word:string)=>word.length>1).slice(0,6);
   if(!terms.length)return [];
   const condition=terms.map((_:string,index:number)=>'content ILIKE $'+(index+2)).join(' OR ');
   return (await db!.query('SELECT id,memory_type,content,importance,0 AS score FROM mindmates_memories WHERE user_id=$1 AND importance >= 0.3 AND ('+condition+') ORDER BY importance DESC,last_accessed DESC LIMIT 5',[userId,...terms.map((word:string)=>'%'+word+'%')])).rows;
@@ -378,7 +378,7 @@ app.post('/api/modules/mindmates/chat',async(req,res)=>{
     const user=await moduleUser(req,res);if(!user)return;
     const message=req.body?.message;
     if(typeof message!=='string'||!message.trim()||message.length>8000)return res.status(400).json({error:'Message must be between 1 and 8,000 characters.'});
-    const crisis=detectMindmatesCrisis(message);\n    const durableMemories=crisis.crisis?[]:await retrieveMindmatesMemories(user.id,message);\n    const memoryContext=durableMemories.length?'\\n\\nRelevant remembered context (may be incomplete; do not assume it is current):\\n'+durableMemories.map((item:any)=>'['+item.memory_type+'] '+item.content).join('\\n'):'';
+    const crisis=detectMindmatesCrisis(message);\n    const durableMemories=crisis.crisis?[]:await retrieveMindmatesMemories(user.id,message);\n    const memoryContext=durableMemories.length?'\n\nRelevant remembered context (may be incomplete; do not assume it is current):\n'+durableMemories.map((item:any)=>'['+item.memory_type+'] '+item.content).join('\n'):'';
     const recent=await db!.query("SELECT role,content FROM module_chat_messages WHERE user_id=$1 AND module='mindmates' ORDER BY created_at DESC LIMIT 12",[user.id]);
     const history=recent.rows.reverse().map((item:any)=>({role:item.role,content:item.content}));
     let reply:string;
@@ -416,7 +416,7 @@ app.post('/api/modules/mindmates/memory/session',async(req,res)=>{
     if(!Array.isArray(messages)||messages.length<4||messages.length>40)return res.status(400).json({error:'A session must contain between 4 and 40 messages.'});
     const transcript=messages.slice(-10).map((item:any)=>({role:item?.role==='user'?'user':'assistant',content:typeof item?.content==='string'?item.content.slice(0,2500):''})).filter((item:any)=>item.content);
     if(transcript.length<4)return res.status(400).json({error:'Not enough valid conversation messages.'});
-    const summary=await moduleGeminiReply('Summarize the user’s main concern, emotions and discussed next steps in 2–3 concise sentences. Only include facts stated by the user.\\n'+transcript.map((item:any)=>item.role.toUpperCase()+': '+item.content).join('\\n'),'You create careful third-person MindMates session summaries. Output only the summary.');
+    const summary=await moduleGeminiReply('Summarize the user’s main concern, emotions and discussed next steps in 2–3 concise sentences. Only include facts stated by the user.\n'+transcript.map((item:any)=>item.role.toUpperCase()+': '+item.content).join('\n'),'You create careful third-person MindMates session summaries. Output only the summary.');
     await saveMindmatesMemory(user.id,'summary',summary,0.6);return res.json({saved:true});
   }catch{return res.status(502).json({error:'Could not save MindMates session summary.'});}
 });

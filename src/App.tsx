@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Editor from '@monaco-editor/react';
 import { Activity, ArrowUp, Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Code2, Command, FileCode2, FileJson, Folder, GitBranch, GitCommit, Globe2, History, LayoutGrid, Menu, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Search, Settings, ShieldCheck, Sparkles, Terminal, WandSparkles, X } from 'lucide-react';
 
@@ -25,14 +25,31 @@ export default function App() {
     { role: 'assistant', text: 'Muraho! Ndi Rwanda AI Assistant. Nshobora kugufasha gutegura project, kwandika code, gusobanura errors no kubaka APIs. Tubwire icyo ushaka gukora.' },
   ]);
   const [notice, setNotice] = useState(true);
-  const [mobileNav, setMobileNav] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);\n  const [sending, setSending] = useState(false);\n  const [aiConfigured, setAiConfigured] = useState(false);\n  useEffect(() => { fetch('/api/health').then(r => r.json()).then(data => setAiConfigured(Boolean(data.aiConfigured))).catch(() => setAiConfigured(false)); }, []);
   const fileIcon = useMemo(() => activeFile.endsWith('.json') ? <FileJson size={14}/> : <FileCode2 size={14}/>, [activeFile]);
 
-  function sendMessage() {
+  async function sendMessage() {
     const value = prompt.trim();
-    if (!value) return;
-    setMessages(current => [...current, { role: 'user', text: value }, { role: 'assistant', text: 'Ndakiriye. AI backend izahuzwa muri integration ikurikira; ubu turi gutegura workspace n’imikorere yayo. Icyo wasabye: ' + value }]);
+    if (!value || sending) return;
+    const history = [...messages, { role: 'user' as const, text: value }];
+    setMessages(history);
     setPrompt('');
+    setSending(true);
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: history.map(message => ({ role: message.role, content: message.text })) }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'AI request failed.');
+      setMessages(current => [...current, { role: 'assistant', text: data.reply }]);
+      setAiConfigured(true);
+    } catch (error) {
+      setMessages(current => [...current, { role: 'assistant', text: error instanceof Error ? error.message : 'AI ntibashije gusubiza. Ongera ugerageze.' }]);
+    } finally {
+      setSending(false);
+    }
   }
 
   return <div className="studio-shell">
@@ -65,16 +82,16 @@ export default function App() {
         </div>
       </main>
       <aside className="assistant-panel">
-        <div className="assistant-header"><div><div className="assistant-title"><div className="ai-orb"><Bot size={16}/></div><div><b>AI Assistant</b><small>Rwanda AI · Preview</small></div></div></div><button className="icon-btn"><History size={15}/></button></div>
-        <div className="model-select"><div className="model-icon"><Sparkles size={13}/></div><div><b>AI Agent</b><small>Provider not connected</small></div><ChevronDown size={14}/></div>
+        <div className="assistant-header"><div><div className="assistant-title"><div className="ai-orb"><Bot size={16}/></div><div><b>AI Assistant</b><small>Rwanda AI · {aiConfigured ? 'Connected' : 'Setup required'}</small></div></div></div><button className="icon-btn"><History size={15}/></button></div>
+        <div className="model-select"><div className="model-icon"><Sparkles size={13}/></div><div><b>AI Agent</b><small>{aiConfigured ? 'Provider connected' : 'Add server API key'}</small></div><ChevronDown size={14}/></div>
         <div className="assistant-content">
           {notice && <div className="suggestion-card"><div className="suggestion-top"><Sparkles size={14}/><span>START HERE</span><button onClick={() => setNotice(false)}><X size={13}/></button></div><p>Hitamo icyo ushaka kubaka. AI izagufasha gutegura plan, code na integrations.</p><div className="suggestion-actions"><button onClick={() => setPrompt('Mfungurire plan yo kubaka application ya Rwanda')}>Create a plan <ArrowUp size={12}/></button><button onClick={() => setNotice(false)}>Dismiss</button></div></div>}
           <div className="chat-label"><span>CONVERSATION</span><button onClick={() => setMessages([])}><Plus size={13}/> New</button></div>
           {messages.map((m,i) => <div className={`message ${m.role}`} key={i}><div className="message-avatar">{m.role === 'assistant' ? <Bot size={14}/> : 'RW'}</div><div className="message-body"><div className="message-meta">{m.role === 'assistant' ? 'Rwanda AI' : 'You'} <span>just now</span></div><p>{m.text}</p></div></div>)}
           <div className="quick-prompts"><button onClick={() => setPrompt('Explain this code in Kinyarwanda')}> <Code2 size={13}/> Explain code</button><button onClick={() => setPrompt('Help me debug my project')}> <Activity size={13}/> Debug project</button></div>
         </div>
-        <div className="composer"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => {if(e.key === 'Enter' && !e.shiftKey){e.preventDefault();sendMessage()}}} placeholder="Sobanura icyo ushaka kubaka..." rows={3}/><div className="composer-footer"><div><button title="Help"><CircleHelp size={14}/></button><span>Enter to send · Shift+Enter new line</span></div><button className="send-btn" onClick={sendMessage} disabled={!prompt.trim()}><ArrowUp size={16}/></button></div></div>
-        <div className="privacy-note"><ShieldCheck size={12}/> AI provider and secure backend setup pending</div>
+        <div className="composer"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => {if(e.key === 'Enter' && !e.shiftKey){e.preventDefault();sendMessage()}}} placeholder="Sobanura icyo ushaka kubaka..." rows={3}/><div className="composer-footer"><div><button title="Help"><CircleHelp size={14}/></button><span>Enter to send · Shift+Enter new line</span></div><button className="send-btn" onClick={sendMessage} disabled={!prompt.trim() || sending}>{sending ? '…' : <ArrowUp size={16}/>}</button></div></div>
+        <div className="privacy-note"><ShieldCheck size={12}/> AI provider {aiConfigured ? 'connected' : 'not configured'} · Server-side key</div>
       </aside>
     </div>
     <footer className="statusbar"><div><span><GitBranch size={12}/> main</span><span><GitCommit size={12}/> 0 changes</span><span><Activity size={12}/> Workspace ready</span></div><div><span><ShieldCheck size={12}/> Secure workspace</span><span><Command size={12}/> Rwanda AI Studio</span></div></footer>

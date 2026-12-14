@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import { resolve } from 'node:path';
 const app = express();
 const port = Number(process.env.PORT || 3001);
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map(v => v.trim());
@@ -35,5 +36,7 @@ app.post('/api/chat', async (req, res) => {
   return res.json({reply,model});
  } catch (error) { console.error('AI request failed:',error instanceof Error ? error.message : 'unknown error'); return res.status(502).json({error:'Could not reach the AI provider. Please try again.'}); }
 });
+app.use(express.static(resolve(process.cwd(), 'dist')));
+app.get('*', (_req, res, next) => res.sendFile(resolve(process.cwd(), 'dist', 'index.html'), error => { if (error) next(error); }));
 app.use((error, _req, res, _next) => { if (error instanceof Error && error.message === 'Origin not allowed by CORS') return res.status(403).json({error:'Origin not allowed.'}); console.error('API error:',error instanceof Error ? error.message : error); return res.status(500).json({error:'Unexpected server error.'}); });
 app.listen(port,'0.0.0.0',() => console.log('Rwanda AI API listening on port '+port));

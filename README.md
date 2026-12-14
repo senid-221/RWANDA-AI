@@ -101,3 +101,10 @@ Set `ZHIPU_API_KEY` for NovelTTS. `MODULE_UPLOAD_DIR` defaults to `/tmp/rwanda-a
 ### MindMates document ingestion
 
 MindMates Knowledge Base accepts plain text plus PDF, DOCX, and TXT uploads (12 MB maximum per file). The server extracts readable text, splits it into overlapping chunks, and stores it in the signed-in user's Neon knowledge base. When Gemini embeddings and Neon pgvector are available, chunks are embedded for semantic retrieval; otherwise the existing PostgreSQL full-text/keyword fallback is used. Scanned PDFs without an OCR text layer are not processed.
+
+
+## Glimmer Windows local runtime
+
+The repository now includes `glimmer-windows/`, a Windows-only local desktop runner based on the uploaded Glimmer workflow. It captures the local screen, sends the screenshot and task context to Gemini Vision through Google's OpenAI-compatible API, executes bounded mouse/keyboard/browser actions, and checks the screen again on each step. It uses a local `.env` file for `GEMINI_API_KEY`; never commit that file. The runner is deliberately not exposed as a public HTTP server. See [glimmer-windows/README.md](glimmer-windows/README.md) for setup and safety instructions.
+
+This is the local execution runtime only. Authenticated pairing with the hosted Rwanda AI dashboard is a separate integration step and is not yet available.

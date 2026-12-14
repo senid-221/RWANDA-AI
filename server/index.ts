@@ -227,7 +227,7 @@ async function storeMindmatesKnowledge(userId:string,title:string,content:string
     await client.query('BEGIN');
     for(let start=0;start<content.length;start+=chunkSize-overlap){
       const chunk=content.slice(start,start+chunkSize).trim();if(!chunk)continue;
-      const embedding=await embedMindmatesText(title+'\\n'+chunk);
+      const embedding=await embedMindmatesText(title+'\n'+chunk);
       if(embedding){
         await client.query('INSERT INTO mindmates_knowledge(id,document_id,user_id,title,chunk_index,content,embedding) VALUES($1,$2,$3,$4,$5,$6,$7::vector)',[randomUUID(),docId,userId,title,index++,chunk,'['+embedding.join(',')+']']);
       }else{
@@ -318,13 +318,13 @@ async function retrieveMindmatesKnowledge(userId:string,question:string){
 function detectMindmatesCrisis(message:string): {crisis:boolean; intent:string|null} {
   const text=message.toLocaleLowerCase();
   const patterns=[
-    /\\b(suicide|suicidal|kill myself|end my life|want to die|wish i was dead|self[- ]?harm|hurt myself|cut myself)\\b/i,
-    /\\b(kwiyahura|kwiyica|kwica|kwangiza umubiri wanjye|kwikomeretsa|ndashaka gupfa|sinshaka kubaho|ndambiwe kubaho)\\b/i,
+    /\b(suicide|suicidal|kill myself|end my life|want to die|wish i was dead|self[- ]?harm|hurt myself|cut myself)\b/i,
+    /\b(kwiyahura|kwiyica|kwica|kwangiza umubiri wanjye|kwikomeretsa|ndashaka gupfa|sinshaka kubaho|ndambiwe kubaho)\b/i,
     /(me suicider|mettre fin à mes jours|me faire du mal|je veux mourir|envie de mourir)/i,
     /(自杀|不想活|结束生命|活不下去|想死|自残|伤害自己|杀人)/
   ];
   if(patterns.some(pattern=>pattern.test(text))) return {crisis:true,intent:'self_harm_or_immediate_danger'};
-  if(/\\b(hurt|kill|attack) (someone|him|her|them)\\b|\\bkwica umuntu\\b|\\bblesser quelqu'un\\b/i.test(text)) return {crisis:true,intent:'harm_to_others'};
+  if(/\b(hurt|kill|attack) (someone|him|her|them)\b|\bkwica umuntu\b|\bblesser quelqu'un\b/i.test(text)) return {crisis:true,intent:'harm_to_others'};
   return {crisis:false,intent:null};
 }
 const MINDMATES_SYSTEM_PROMPT = [
@@ -336,7 +336,7 @@ const MINDMATES_SYSTEM_PROMPT = [
   'Do not assume or invent personal facts. Use the supplied conversation history only to maintain context.',
   'Use retrieved knowledge only when relevant and never fabricate citations or facts.',
   'If a user may be in crisis, prioritize immediate safety over ordinary counseling. Encourage them to move near a trusted person, contact local emergency services, or go to the nearest hospital. Ask if they are in immediate danger. Do not invent hotline numbers.'
-].join('\\n');
+].join('\n');
 app.post('/api/modules/mindmates/chat',async(req,res)=>{
   try {
     const user=await moduleUser(req,res);if(!user)return;
@@ -356,9 +356,9 @@ app.post('/api/modules/mindmates/chat',async(req,res)=>{
         : 'I’m really sorry you’re facing this. Your safety comes first. **If you might hurt yourself or someone else now, move near a trusted person, tell them what is happening, contact local emergency services, or go to the nearest hospital immediately. Please do not stay alone.** Are you in immediate danger right now?';
     } else {
       const knowledge=await retrieveMindmatesKnowledge(user.id,message);
-      const context=knowledge.length?'\\n\\nRelevant user-provided knowledge (use only if relevant):\\n'+knowledge.map((item:any)=>'['+item.title+']\\n'+item.content).join('\\n\\n'):'';
-      const conversation=history.length?'\\n\\nRecent conversation history (oldest first):\\n'+history.map((item:any)=>item.role.toUpperCase()+': '+item.content).join('\\n'):'';
-      reply=await moduleGeminiReply('Conversation context:'+conversation+'\\n\\nCurrent user message: '+message+context,MINDMATES_SYSTEM_PROMPT);
+      const context=knowledge.length?'\n\nRelevant user-provided knowledge (use only if relevant):\n'+knowledge.map((item:any)=>'['+item.title+']\n'+item.content).join('\n\n'):'';
+      const conversation=history.length?'\n\nRecent conversation history (oldest first):\n'+history.map((item:any)=>item.role.toUpperCase()+': '+item.content).join('\n'):'';
+      reply=await moduleGeminiReply('Conversation context:'+conversation+'\n\nCurrent user message: '+message+context,MINDMATES_SYSTEM_PROMPT);
     }
     await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'mindmates','user',message,randomUUID(),'assistant',reply]);
     return res.json({reply,provider:crisis.crisis?'MindMates safety protocol':'Gemini',isCrisis:crisis.crisis,intent:crisis.intent});

@@ -46,6 +46,7 @@ export default function Modules({onBack}:{onBack:()=>void}) {
   useEffect(()=>{fetch('/api/modules/status').then(r=>r.json()).then(d=>setStatus(d.modules||{})).catch(()=>{});},[]);
   useEffect(()=>{if(active==='batchclip') loadAssets(); if(active==='cart'){if(cartId)loadCart(cartId);else fetch('/api/modules/cart').then(r=>r.json()).then(d=>{const first=d.carts?.[0];if(first?.id){setCartId(first.id);loadCart(first.id)}}).catch(()=>{})}},[active]);
   useEffect(()=>{if(active==='mindmates'||active==='glimmer'){fetch('/api/modules/'+active+'/history').then(r=>r.json()).then(d=>{if(Array.isArray(d.messages))setChat(d.messages.map((m:any)=>({role:m.role,text:m.content}))) }).catch(()=>{});} if(active==='mindmates'){loadKnowledge();loadMemory();}},[active]);
+  useEffect(()=>{if(active==='glimmer')loadGlimmer();},[active]);
   async function call(path:string, options:RequestInit={}) {
     const r=await fetch(path,options); const ct=r.headers.get('content-type')||'';
     if(!r.ok) {const d=ct.includes('json')?await r.json():{error:await r.text()};throw new Error(d.error||d.message||'Request failed');}

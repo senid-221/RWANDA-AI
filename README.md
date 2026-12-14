@@ -96,3 +96,8 @@ Set `ZHIPU_API_KEY` for NovelTTS. `MODULE_UPLOAD_DIR` defaults to `/tmp/rwanda-a
 5. Rwanda-focused retrieval for education, agriculture, health, business and verified public information.
 6. Voice and multilingual document understanding.
 
+
+
+### MindMates document ingestion
+
+MindMates Knowledge Base accepts plain text plus PDF, DOCX, and TXT uploads (12 MB maximum per file). The server extracts readable text, splits it into overlapping chunks, and stores it in the signed-in user's Neon knowledge base. When Gemini embeddings and Neon pgvector are available, chunks are embedded for semantic retrieval; otherwise the existing PostgreSQL full-text/keyword fallback is used. Scanned PDFs without an OCR text layer are not processed.

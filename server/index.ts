@@ -232,7 +232,7 @@ app.delete('/api/modules/mindmates/knowledge/:id',async(req,res)=>{
   }catch{return res.status(503).json({error:'Could not delete knowledge document.'});}
 });
 async function retrieveMindmatesKnowledge(userId:string,question:string){
-  const terms=question.trim().split(/\\s+/).filter(Boolean).slice(0,12).join(' ');
+  const terms=question.trim().split(/\s+/).filter(Boolean).slice(0,12).join(' ');
   if(!terms)return [];
   const r=await db!.query("SELECT title,content,ts_rank(to_tsvector('simple',content),plainto_tsquery('simple',$2)) AS score FROM mindmates_knowledge WHERE user_id=$1 AND to_tsvector('simple',content) @@ plainto_tsquery('simple',$2) ORDER BY score DESC LIMIT 5",[userId,terms]);
   if(r.rows.length)return r.rows;
@@ -246,7 +246,9 @@ app.post('/api/modules/mindmates/chat',async(req,res)=>{
     const user=await moduleUser(req,res);if(!user)return;
     const message=req.body?.message;
     if(typeof message!=='string'||!message.trim()||message.length>8000)return res.status(400).json({error:'Message must be between 1 and 8,000 characters.'});
-    const knowledge=await retrieveMindmatesKnowledge(user.id,message);\n    const context=knowledge.length?'\\n\\nRelevant user knowledge (use only if relevant; distinguish supplied facts from general guidance):\\n'+knowledge.map((item:any)=>'['+item.title+']\\n'+item.content).join('\\n\\n'):'\\n\\nNo matching personal knowledge documents were found.';\n    const reply=await moduleGeminiReply(message+context,[
+    const knowledge=await retrieveMindmatesKnowledge(user.id,message);
+    const context=knowledge.length?'\n\nRelevant user knowledge (use only if relevant; distinguish supplied facts from general guidance):\n'+knowledge.map((item:any)=>'['+item.title+']\n'+item.content).join('\n\n'):'\n\nNo matching personal knowledge documents were found.';
+    const reply=await moduleGeminiReply(message+context,[
       'You are MindMates, a warm and careful emotional-support companion. Match the user language, including Kinyarwanda, English, or French.',
       'Listen empathetically, keep answers concise, and use gentle CBT-inspired reflection without diagnosing, prescribing, or claiming to be a licensed therapist.',
       'If the user may be in immediate danger or expresses self-harm/suicide intent, prioritize immediate safety: encourage contacting local emergency services, going to the nearest hospital, and reaching a trusted person now. Ask whether they are in immediate danger. Do not provide unsupported hotline numbers.',

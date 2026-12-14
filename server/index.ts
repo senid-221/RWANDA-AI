@@ -248,6 +248,18 @@ app.post('/api/modules/cart/:id/items',async(req,res)=>{
     return res.json(await cartPayload(req.params.id,user.id));
   }catch(e){return res.status(503).json({error:e instanceof Error?e.message:'Could not update cart.'});}
 });
+app.patch('/api/modules/cart/:cartId/items/:itemId',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;const cart=await cartPayload(req.params.cartId,user.id);if(!cart)return res.status(404).json({error:'Cart not found.'});const quantity=req.body?.quantity;if(!Number.isInteger(quantity)||quantity<1||quantity>999)return res.status(400).json({error:'Quantity must be an integer from 1 to 999.'});const updated=await db!.query('UPDATE module_cart_items SET quantity=$1 WHERE id=$2 AND cart_id=$3 RETURNING id',[quantity,req.params.itemId,req.params.cartId]);if(!updated.rowCount)return res.status(404).json({error:'Cart item not found.'});await db!.query('UPDATE module_carts SET updated_at=NOW() WHERE id=$1',[req.params.cartId]);return res.json(await cartPayload(req.params.cartId,user.id));}
+  catch{return res.status(503).json({error:'Could not update item quantity.'});}
+});
+app.post('/api/modules/cart/:id/clear',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;const cart=await cartPayload(req.params.id,user.id);if(!cart)return res.status(404).json({error:'Cart not found.'});await db!.query('DELETE FROM module_cart_items WHERE cart_id=$1',[req.params.id]);await db!.query("UPDATE module_carts SET status='abandoned',updated_at=NOW() WHERE id=$1",[req.params.id]);return res.json(await cartPayload(req.params.id,user.id));}
+  catch{return res.status(503).json({error:'Could not clear cart.'});}
+});
+app.post('/api/modules/cart/:id/merge',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;const target=await cartPayload(req.params.id,user.id);if(!target)return res.status(404).json({error:'Target cart not found.'});const sourceId=req.body?.sourceCartId;if(typeof sourceId!=='string')return res.status(400).json({error:'sourceCartId is required.'});const source=await cartPayload(sourceId,user.id);if(!source)return res.status(404).json({error:'Source cart not found.'});for(const item of source.items){await db!.query('INSERT INTO module_cart_items(id,cart_id,product_id,quantity,unit_price) VALUES($1,$2,$3,$4,$5) ON CONFLICT(cart_id,product_id) DO UPDATE SET quantity=module_cart_items.quantity+EXCLUDED.quantity,unit_price=EXCLUDED.unit_price',[randomUUID(),req.params.id,item.product_id,item.quantity,Number(item.unit_price)]);}await db!.query("UPDATE module_carts SET status='merged',updated_at=NOW() WHERE id=$1",[sourceId]);return res.json(await cartPayload(req.params.id,user.id));}
+  catch{return res.status(503).json({error:'Could not merge carts.'});}
+});
 app.delete('/api/modules/cart/:cartId/items/:itemId',async(req,res)=>{
   try{const user=await moduleUser(req,res);if(!user)return;const cart=await cartPayload(req.params.cartId,user.id);if(!cart)return res.status(404).json({error:'Cart not found.'});await db!.query('DELETE FROM module_cart_items WHERE id=$1 AND cart_id=$2',[req.params.itemId,req.params.cartId]);await db!.query('UPDATE module_carts SET updated_at=NOW() WHERE id=$1',[req.params.cartId]);return res.json(await cartPayload(req.params.cartId,user.id));}
   catch{return res.status(503).json({error:'Could not remove cart item.'});}

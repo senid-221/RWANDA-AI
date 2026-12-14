@@ -18,7 +18,7 @@ A hosted Render process cannot control the keyboard, mouse, or screen of your pe
 - Screenshot-based UI understanding with Gemini Vision.
 - Click, type, scroll, wait, and open a URL in the default browser.
 - Repeated observe → decide → act → observe loop with bounded steps.
-- Explicit terminal confirmation before pressing Enter to submit a form.
+- Explicit local terminal approval before mouse clicks, drags, keyboard shortcuts, navigation, or form submission.
 - PyAutoGUI failsafe: move the mouse to the top-left screen corner to abort.
 
 ## Safety

@@ -4,6 +4,7 @@ import { Activity, ArrowUp, Bell, Bot, ChevronDown, ChevronRight, CircleHelp, Co
 
 type Message = { role: 'assistant' | 'user'; text: string };
 type Proposal = { id: string; path: string; createdAt: string };
+type AuthUser = { id: string; email: string; name: string; picture?: string | null };
 const starterCode = `// Murakaza neza muri Rwanda AI Studio
 // Sobanura icyo ushaka kubaka, AI igufashe gutangira.
 
@@ -29,6 +30,9 @@ export default function App() {
   const [mobileNav, setMobileNav] = useState(false);
   const [sending, setSending] = useState(false);
   const [aiConfigured, setAiConfigured] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [googleConfigured, setGoogleConfigured] = useState(false);
   const [interactionId, setInteractionId] = useState<string | null>(null);
   const [workspaceId] = useState(() => {
     const key = 'rwanda-ai-workspace-id';
@@ -43,12 +47,19 @@ export default function App() {
   const [runningCommand, setRunningCommand] = useState(false);
   useEffect(() => {
     fetch('/api/health').then(r => r.json()).then(data => setAiConfigured(Boolean(data.aiConfigured))).catch(() => setAiConfigured(false));
+    fetch('/api/auth/me').then(r => r.json()).then(data => {
+      setGoogleConfigured(Boolean(data.googleConfigured));
+      if (data.authenticated && data.user) setAuthUser(data.user);
+    }).catch(() => {}).finally(() => setAuthLoading(false));
+  }, []);
+  useEffect(() => {
+    if (!authUser) return;
     fetch('/api/workspace', { headers: { 'x-workspace-id': workspaceId } }).then(r => r.json()).then(data => {
       if (Array.isArray(data.files)) setWorkspaceFiles(data.files);
       if (Array.isArray(data.proposals)) setProposals(data.proposals);
     }).catch(() => {});
     fetch('/api/workspace/file?path=main.ts', { headers: { 'x-workspace-id': workspaceId } }).then(r => r.json()).then(data => { if (typeof data.content === 'string') setCode(data.content); }).catch(() => {});
-  }, [workspaceId]);
+  }, [workspaceId, authUser]);
   const fileIcon = useMemo(() => activeFile.endsWith('.json') ? <FileJson size={14}/> : <FileCode2 size={14}/>, [activeFile]);
 
   async function openWorkspaceFile(path: string) {
@@ -129,11 +140,13 @@ export default function App() {
     }
   }
 
+  if (authLoading) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark"><Sparkles size={20}/></div><h1>RWANDA<span>.AI</span></h1><p>Preparing your secure workspace…</p></div></div>;
+  if (!authUser) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark"><Sparkles size={20}/></div><span className="build-tag">RWANDA AI STUDIO</span><h1>Build your next idea<span>.</span></h1><p>Injira ukoresheje konti ya Google kugira ngo ubike imishinga yawe kandi uyikoreshe aho uri hose.</p>{googleConfigured ? <a className="google-signin" href="/api/auth/google"><span className="google-g">G</span> Continue with Google</a> : <div className="auth-warning">Google sign-in irategurwa. Ongeraho GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET na DATABASE_URL muri server environment.</div>}<small>Workspace yawe ibikwa kuri konti yawe. Abandi ntibashobora kuyigeraho.</small></div></div>;
   return <div className="studio-shell">
     <header className="topbar">
       <div className="brand"><button className="icon-btn mobile-only" onClick={() => setMobileNav(!mobileNav)} aria-label="Toggle menu"><Menu size={17}/></button><div className="brand-mark"><Sparkles size={17}/></div><span>RWANDA<span className="brand-light">.AI</span></span><span className="build-tag">STUDIO</span></div>
       <div className="top-center"><div className="branch-pill"><GitBranch size={13}/> main <ChevronDown size={12}/></div><button className="command-search"><Search size={14}/><span>Search files, commands...</span><kbd>Ctrl K</kbd></button></div>
-      <div className="top-actions"><div className="collab"><span className="avatar avatar-a">R</span><span className="avatar avatar-b">A</span><span className="avatar avatar-c">+</span><small>Workspace</small></div><button className="icon-btn" title="Notifications"><Bell size={16}/></button><button className="icon-btn" title="Settings"><Settings size={16}/></button><div className="profile">RW</div></div>
+      <div className="top-actions"><div className="collab"><span className="avatar avatar-a">R</span><span className="avatar avatar-b">A</span><span className="avatar avatar-c">+</span><small>Workspace</small></div><button className="icon-btn" title="Notifications"><Bell size={16}/></button><button className="icon-btn" title="Settings"><Settings size={16}/></button><div className="profile">{authUser.name.slice(0,2).toUpperCase()}</div><button className="icon-btn" title="Sign out" onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); setAuthUser(null); }}><X size={15}/></button></div>
     </header>
     <div className="main-layout">
       <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>

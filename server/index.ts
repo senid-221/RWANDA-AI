@@ -319,7 +319,7 @@ function detectMindmatesCrisis(message:string): {crisis:boolean; intent:string|n
   const text=message.toLocaleLowerCase();
   const patterns=[
     /\b(suicide|suicidal|kill myself|end my life|want to die|wish i was dead|self[- ]?harm|hurt myself|cut myself)\b/i,
-    /\b(kwiyahura|kwiyica|kwica|kwangiza umubiri wanjye|kwikomeretsa|ndashaka gupfa|sinshaka kubaho|ndambiwe kubaho)\b/i,
+    /\b(kwiyahura|kwiyica|kwangiza umubiri wanjye|kwikomeretsa|ndashaka gupfa|sinshaka kubaho|ndambiwe kubaho)\b/i,
     /(me suicider|mettre fin à mes jours|me faire du mal|je veux mourir|envie de mourir)/i,
     /(自杀|不想活|结束生命|活不下去|想死|自残|伤害自己|杀人)/
   ];

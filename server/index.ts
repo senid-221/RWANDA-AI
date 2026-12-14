@@ -49,7 +49,7 @@ app.use('/api/', rateLimit({ windowMs: 60_000, limit: 45, standardHeaders: 'draf
 
 app.get('/api/health', (_req, res) => res.json({
   status: 'ok', service: 'rwanda-ai-api', provider: 'Google Gemini', model: GEMINI_MODEL,
-  agentTools: ['list_workspace_files', 'read_workspace_file', 'propose_file_write'],
+  agentTools: ['list_workspace_files', 'read_workspace_file', 'propose_file_write', 'code_execution', 'google_search'],
   timestamp: new Date().toISOString(), aiConfigured: Boolean(process.env.GEMINI_API_KEY),
 }));
 
@@ -120,6 +120,8 @@ const agentTools = [
   { type: 'function', name: 'propose_file_write', description: 'Propose creating or replacing a text file. This NEVER writes immediately. The user must approve the proposal in the UI before it is applied.', parameters: { type: 'object', properties: { path: { type: 'string', description: 'Relative file path inside the workspace' }, content: { type: 'string', description: 'Complete new text content for the file' }, reason: { type: 'string', description: 'Short explanation of the proposed change' } }, required: ['path', 'content', 'reason'] } },
 ];
 
+const enabledAgentTools = [...agentTools, { type: 'code_execution' }, { type: 'google_search' }];
+
 function executeAgentTool(name: string, args: Record<string, unknown>, workspaceId: string) {
   const workspace = getWorkspace(workspaceId);
   if (name === 'list_workspace_files') return { files: [...workspace.keys()].sort() };
@@ -165,7 +167,7 @@ app.post('/api/agent/run', async (req, res) => {
   let latestText = '';
   const allProposals: Array<{ id: string; path: string; createdAt: string }> = [];
   try {
-    let body: Record<string, unknown> = { model: GEMINI_MODEL, input: prompt, system_instruction: systemInstruction, tools: agentTools };
+    let body: Record<string, unknown> = { model: GEMINI_MODEL, input: prompt, system_instruction: systemInstruction, tools: enabledAgentTools };
     if (previousInteractionId) body.previous_interaction_id = previousInteractionId;
     for (let round = 0; round < 5; round++) {
       const upstream = await fetch(GEMINI_API_URL, {
@@ -192,7 +194,7 @@ app.post('/api/agent/run', async (req, res) => {
         }
         return { type: 'function_result', call_id: call.id, name: call.name, result };
       });
-      body = { model: GEMINI_MODEL, tools: agentTools, input: results, previous_interaction_id: interaction.id };
+      body = { model: GEMINI_MODEL, tools: enabledAgentTools, input: results, previous_interaction_id: interaction.id };
     }
     const pending = [...(proposals.get(workspaceId)?.values() || [])].map(({ id, path, createdAt }) => ({ id, path, createdAt }));
     return res.json({ reply: latestText || 'Agent finished processing the request.', interactionId: interaction?.id, model: GEMINI_MODEL, proposals: pending });

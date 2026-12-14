@@ -12,7 +12,8 @@ An AI-powered development workspace designed around the needs of Rwanda and the 
 - File edits are never applied by the model directly: users must approve or reject each proposal.
 - Explicit editor save and user-triggered file creation.
 - Express API with request validation, rate limiting, CORS and security headers.
-- Optional Neon/PostgreSQL persistence for workspace files.
+- Neon/PostgreSQL persistence for user accounts, sessions, workspace ownership and workspace files.
+- Google OAuth sign-in with verified email, secure HttpOnly session cookies, and per-account workspace isolation.
 - E2B isolated cloud terminal with a command allowlist, workspace file sync and execution timeouts.
 
 ## Local development
@@ -43,12 +44,16 @@ Official references:
 
 - Build command: `npm install && npm run build`
 - Start command: `npm start`
-- Add `GEMINI_API_KEY`, `GEMINI_MODEL`, `CORS_ORIGIN`, `DATABASE_URL` (Neon connection string) and `E2B_API_KEY` (E2B sandbox key) as Render environment variables. Neon and E2B are required for persistent storage and the isolated terminal respectively.
+- Add `GEMINI_API_KEY`, `GEMINI_MODEL`, `CORS_ORIGIN`, `DATABASE_URL` (Neon connection string), `E2B_API_KEY` (E2B sandbox key), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` as Render environment variables.
+- In Google Cloud Console, configure an OAuth 2.0 Web application client. Add the exact `GOOGLE_REDIRECT_URI` value to Authorized redirect URIs. Neon and E2B are required for persistent storage and the isolated terminal respectively.
 - Express serves the built frontend from `dist` and exposes the API under `/api`.
 
 ## API routes
 
 - `GET /api/health` — service, model and provider-key configuration status.
+- `GET /api/auth/me` — current signed-in account.
+- `GET /api/auth/google` and `GET /api/auth/google/callback` — Google OAuth sign-in.
+- `POST /api/auth/logout` — revoke current session.
 - `POST /api/agent/run` — Gemini coding-agent loop and approved tool registry.
 - `GET /api/workspace` — list virtual workspace files and pending proposals.
 - `GET /api/workspace/file?path=...` — read a workspace file.
@@ -64,7 +69,8 @@ Official references:
 - File writes requested by the model are staged as proposals and require explicit user approval.
 - Workspace files persist in PostgreSQL when `DATABASE_URL` is configured; without it they remain in server memory.
 - Pending AI proposals and live E2B sandbox sessions are temporary and reset when the server restarts or the sandbox expires.
-- The workspace is a prototype, not yet a production multi-user environment. Authentication, durable per-user storage, audit history, and stronger tenant isolation must be implemented before handling private or sensitive projects.
+- Google OAuth sessions are stored as SHA-256 token hashes in Neon; session cookies are HttpOnly, SameSite=Lax and Secure in production. Workspace IDs are bound to the authenticated account and ownership is checked on every workspace/agent request.
+- Add HTTPS and set the exact production callback URL. This is an initial account-isolation layer; conduct a security review and add audit history, CSRF protection for state-changing endpoints, account recovery and abuse monitoring before storing sensitive/private data.
 - The terminal executes only a restricted command allowlist inside E2B cloud sandboxes. It is not a host-server shell; package scripts and user code still require review.
 - GitHub repository write access, deployment automation, and external integrations are planned but not enabled.
 

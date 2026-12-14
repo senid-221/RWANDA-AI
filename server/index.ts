@@ -3,7 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { resolve, posix } from 'node:path';
 import { Pool } from 'pg';
 import { Sandbox } from 'e2b';
@@ -17,7 +17,7 @@ const sandboxes = new Map<string, { sandbox: InstanceType<typeof Sandbox>; expir
 let dbReady: Promise<void> | null = null;
 async function ensureDatabase() {
   if (!db) return;
-  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path))"); })();
+  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path))"); })();
   await dbReady;
 }
 async function persistFile(workspaceId: string, path: string, content: string) {
@@ -32,6 +32,78 @@ async function hydrateWorkspace(workspaceId: string) {
   if (result.rows.length) { const workspace = getWorkspace(workspaceId); workspace.clear(); for (const row of result.rows) workspace.set(row.path, row.content); }
   else { const workspace = getWorkspace(workspaceId); for (const [path, content] of workspace) await persistFile(workspaceId, path, content); }
 }
+
+function cookieValue(req: express.Request, name: string): string | null {
+  const raw = req.headers.cookie || '';
+  const part = raw.split(';').map(v => v.trim()).find(v => v.startsWith(name + '='));
+  return part ? decodeURIComponent(part.slice(name.length + 1)) : null;
+}
+function setCookie(res: express.Response, name: string, value: string, maxAge: number) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', name + '=' + encodeURIComponent(value) + '; HttpOnly; Path=/; SameSite=Lax; Max-Age=' + maxAge + secure);
+}
+function clearCookie(res: express.Response, name: string) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', name + '=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0' + secure);
+}
+function hashToken(value: string) { return createHash('sha256').update(value).digest('hex'); }
+async function currentUser(req: express.Request) {
+  if (!db) return null;
+  await ensureDatabase();
+  const token = cookieValue(req, 'rwanda_ai_session');
+  if (!token) return null;
+  const result = await db.query('SELECT u.id, u.email, u.name, u.picture FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at > NOW()', [hashToken(token)]);
+  return result.rows[0] || null;
+}
+app.get('/api/auth/me', async (req, res) => {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.json({ authenticated: false, googleConfigured: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) });
+    return res.json({ authenticated: true, user: { id: user.id, email: user.email, name: user.name, picture: user.picture }, googleConfigured: true });
+  } catch { return res.status(503).json({ error: 'Authentication storage is unavailable.' }); }
+});
+app.get('/api/auth/google', (_req, res) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId || !process.env.GOOGLE_CLIENT_SECRET) return res.status(503).send('Google sign-in is not configured. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.');
+  const redirectUri = process.env.GOOGLE_REDIRECT_URI || (process.env.RENDER_EXTERNAL_URL ? process.env.RENDER_EXTERNAL_URL + '/api/auth/google/callback' : '');
+  if (!redirectUri) return res.status(503).send('Set GOOGLE_REDIRECT_URI to your public callback URL.');
+  const state = randomUUID();
+  setCookie(res, 'rwanda_ai_oauth_state', state, 600);
+  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  url.search = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid email profile', state, prompt: 'select_account' }).toString();
+  return res.redirect(url.toString());
+});
+app.get('/api/auth/google/callback', async (req, res) => {
+  const code = typeof req.query.code === 'string' ? req.query.code : '';
+  const state = typeof req.query.state === 'string' ? req.query.state : '';
+  const expectedState = cookieValue(req, 'rwanda_ai_oauth_state');
+  clearCookie(res, 'rwanda_ai_oauth_state');
+  if (!code || !state || !expectedState || state !== expectedState) return res.status(400).send('Google sign-in could not be verified. Please try again.');
+  if (!db || !process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) return res.status(503).send('Google sign-in requires database and Google OAuth configuration.');
+  const redirectUri = process.env.GOOGLE_REDIRECT_URI || (process.env.RENDER_EXTERNAL_URL ? process.env.RENDER_EXTERNAL_URL + '/api/auth/google/callback' : '');
+  try {
+    await ensureDatabase();
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: redirectUri, grant_type: 'authorization_code' }), signal: AbortSignal.timeout(15000) });
+    const tokens = await tokenResponse.json() as { access_token?: string };
+    if (!tokenResponse.ok || !tokens.access_token) return res.status(502).send('Google sign-in token exchange failed.');
+    const profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + tokens.access_token }, signal: AbortSignal.timeout(15000) });
+    const profile = await profileResponse.json() as { sub?: string; email?: string; email_verified?: boolean; name?: string; picture?: string };
+    if (!profileResponse.ok || !profile.sub || !profile.email || profile.email_verified !== true) return res.status(403).send('A verified Google email is required.');
+    const userId = randomUUID();
+    const saved = await db.query('INSERT INTO app_users (id, google_sub, email, name, picture) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (google_sub) DO UPDATE SET email=EXCLUDED.email, name=EXCLUDED.name, picture=EXCLUDED.picture RETURNING id', [userId, profile.sub, profile.email, profile.name || profile.email, profile.picture || null]);
+    const sessionToken = randomUUID() + randomUUID();
+    await db.query('INSERT INTO app_sessions (token_hash, user_id, expires_at) VALUES ($1,$2,NOW() + INTERVAL \'14 days\')', [hashToken(sessionToken), saved.rows[0].id]);
+    setCookie(res, 'rwanda_ai_session', sessionToken, 14 * 24 * 60 * 60);
+    return res.redirect('/');
+  } catch (error) { console.error('Google OAuth callback failed:', error instanceof Error ? error.message : 'unknown'); return res.status(502).send('Could not complete Google sign-in. Please try again.'); }
+});
+app.post('/api/auth/logout', async (req, res) => {
+  const token = cookieValue(req, 'rwanda_ai_session');
+  if (db && token) { try { await ensureDatabase(); await db.query('DELETE FROM app_sessions WHERE token_hash=$1', [hashToken(token)]); } catch { /* session cookie is still cleared */ } }
+  clearCookie(res, 'rwanda_ai_session');
+  return res.json({ loggedOut: true });
+});
+
 const MAX_FILE_CHARS = 64_000;
 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
@@ -83,10 +155,19 @@ app.get('/api/health', (_req, res) => res.json({
 }));
 
 app.use(['/api/workspace', '/api/agent'], async (req, res, next) => {
-  const id = req.header('x-workspace-id');
-  if (!validWorkspaceId(id)) return res.status(400).json({ error: 'A valid workspace ID is required.' });
-  (req as express.Request & { workspaceId?: string }).workspaceId = id;
-  try { await hydrateWorkspace(id); getWorkspace(id); next(); } catch (error) { console.error('Workspace database error', error); res.status(503).json({ error: 'Workspace storage is unavailable. Check DATABASE_URL.' }); }
+  try {
+    if (!db) return res.status(503).json({ error: 'Sign-in and private workspaces require DATABASE_URL.' });
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: 'Please sign in with Google to access your workspace.', code: 'AUTH_REQUIRED' });
+    const id = req.header('x-workspace-id');
+    if (!validWorkspaceId(id)) return res.status(400).json({ error: 'A valid workspace ID is required.' });
+    await db.query('INSERT INTO user_workspaces (workspace_id, user_id) VALUES ($1,$2) ON CONFLICT (workspace_id) DO NOTHING', [id, user.id]);
+    const ownership = await db.query('SELECT 1 FROM user_workspaces WHERE workspace_id=$1 AND user_id=$2', [id, user.id]);
+    if (!ownership.rowCount) return res.status(403).json({ error: 'This workspace belongs to another account.' });
+    (req as express.Request & { workspaceId?: string; userId?: string }).workspaceId = id;
+    (req as express.Request & { userId?: string }).userId = user.id;
+    await hydrateWorkspace(id); getWorkspace(id); next();
+  } catch (error) { console.error('Workspace access error', error); res.status(503).json({ error: 'Workspace storage is unavailable. Check DATABASE_URL.' }); }
 });
 
 app.get('/api/workspace', (req, res) => {

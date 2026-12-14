@@ -180,7 +180,8 @@ app.get('/api/modules/status', async (req,res) => {
   try {
     const user=await moduleUser(req,res); if(!user)return;
     return res.json({ modules: {
-      mindmates: Boolean(process.env.GEMINI_API_KEY && process.env.DATABASE_URL),\n      mindmatesSemanticSearch: mindmatesVectorReady,
+      mindmates: Boolean(process.env.GEMINI_API_KEY && process.env.DATABASE_URL),
+      mindmatesSemanticSearch: mindmatesVectorReady,
       glimmer: Boolean(process.env.GEMINI_API_KEY),
       batchclip: Boolean(process.env.DATABASE_URL),
       cart: Boolean(db),

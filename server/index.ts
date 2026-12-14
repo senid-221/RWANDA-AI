@@ -439,6 +439,7 @@ app.post('/api/modules/glimmer/pair-code', async (req,res) => {
   try {
     const user=await moduleUser(req,res); if(!user)return;
     const code=randomUUID().replace(/-/g,'').slice(0,8).toUpperCase();
+    await db!.query('UPDATE glimmer_pair_codes SET consumed_at=NOW() WHERE user_id=$1 AND consumed_at IS NULL',[user.id]);
     await db!.query('INSERT INTO glimmer_pair_codes(code_hash,user_id,expires_at) VALUES($1,$2,NOW()+INTERVAL \'10 minutes\')',[hashToken(code),user.id]);
     return res.status(201).json({code,expiresInSeconds:600});
   } catch { return res.status(503).json({error:'Could not create a Glimmer pairing code.'}); }

@@ -305,7 +305,7 @@ app.post('/api/modules/tts',async(req,res)=>{
     const audio=Buffer.from(await upstream.arrayBuffer());res.setHeader('Content-Type','audio/wav');res.setHeader('Content-Disposition','attachment; filename="rwanda-ai-audio.wav"');return res.send(audio);
   }catch(e){return res.status(502).json({error:e instanceof Error?e.message:'TTS generation failed.'});}
 });
-app.post('/api/modules/batchclip/upload',moduleUpload.single('file'),async(req,res)=>{
+app.post('/api/modules/batchclip/upload',async(req,res,next)=>{try{const user=await moduleUser(req,res);if(!user)return;next()}catch{return res.status(503).json({error:'Could not verify account before upload.'})}},moduleUpload.single('file'),async(req,res)=>{
   try{
     const user=await moduleUser(req,res);if(!user)return;
     const file=req.file;if(!file)return res.status(400).json({error:'Choose a supported video file (maximum 150 MB).'});

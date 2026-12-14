@@ -53,11 +53,15 @@ class GlimmerWindowsAgent:
 
     @staticmethod
     def screenshot_data_url() -> str:
-        image = pyautogui.screenshot()
+        image = pyautogui.screenshot().convert("RGB")
+        max_width = 1600
+        if image.width > max_width:
+            new_height = int(image.height * max_width / image.width)
+            image = image.resize((max_width, new_height))
         buffer = io.BytesIO()
-        image.save(buffer, format="PNG")
+        image.save(buffer, format="JPEG", quality=78, optimize=True)
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-        return "data:image/png;base64," + encoded
+        return "data:image/jpeg;base64," + encoded
 
     def decide(self, goal: str) -> ModelAction:
         history_text = json.dumps(self.history[-12:], ensure_ascii=False)
@@ -244,7 +248,7 @@ def connect_dashboard(agent: GlimmerWindowsAgent) -> None:
             response.raise_for_status()
             task = response.json().get("task")
             if not task:
-                time.sleep(2)
+                time.sleep(3)
                 continue
             task_id = task["id"]
             goal = task["task"]

@@ -92,12 +92,40 @@ class GlimmerWindowsAgent:
         width, height = pyautogui.size()
         return int(((x1 + x2) / 2) * width / 1000), int(((y1 + y2) / 2) * height / 1000)
 
+    @staticmethod
+    def _point_from_coordinate(value: Any) -> tuple[int, int]:
+        if not isinstance(value, list) or len(value) != 2 or not all(isinstance(v, (int, float)) for v in value):
+            raise ValueError("Expected coordinate with two numeric values.")
+        x, y = [max(0, min(1000, int(v))) for v in value]
+        width, height = pyautogui.size()
+        return int(x * width / 1000), int(y * height / 1000)
+
+    @staticmethod
+    def _approve(description: str) -> bool:
+        answer = input(f"\\nLocal approval required: {description}\\nType YES to continue: ")
+        return answer.strip() == "YES"
+
     def execute(self, action: ModelAction) -> tuple[bool, str]:
         p = action.params
-        if action.action_type == "CLICK":
+        if action.action_type in {"CLICK", "DOUBLE_CLICK", "RIGHT_CLICK"}:
             x, y = self._point_from_box(p.get("box_2d"))
-            pyautogui.click(x, y)
-            return False, f"Clicked at relative screen position ({x}, {y})."
+            if not self._approve(f"{action.action_type} at screen position ({x}, {y})"):
+                return False, "Mouse action cancelled by the local operator."
+            if action.action_type == "DOUBLE_CLICK":
+                pyautogui.doubleClick(x, y)
+            elif action.action_type == "RIGHT_CLICK":
+                pyautogui.rightClick(x, y)
+            else:
+                pyautogui.click(x, y)
+            return False, f"{action.action_type} executed at ({x}, {y})."
+        if action.action_type == "DRAG":
+            start = self._point_from_coordinate(p.get("start_coordinate"))
+            end = self._point_from_coordinate(p.get("end_coordinate"))
+            if not self._approve(f"DRAG from {start} to {end}"):
+                return False, "Drag cancelled by the local operator."
+            pyautogui.moveTo(*start)
+            pyautogui.dragTo(*end, duration=0.5, button="left")
+            return False, "Drag executed."
         if action.action_type == "TYPE":
             text = p.get("text", "")
             if not isinstance(text, str) or len(text) > 4000:

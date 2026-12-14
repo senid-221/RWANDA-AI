@@ -53,7 +53,7 @@ app.get('/api/health', (_req, res) => res.json({
   timestamp: new Date().toISOString(), aiConfigured: Boolean(process.env.GEMINI_API_KEY),
 }));
 
-app.use('/api/workspace', (req, res, next) => {
+app.use(['/api/workspace', '/api/agent'], (req, res, next) => {
   const id = req.header('x-workspace-id');
   if (!validWorkspaceId(id)) return res.status(400).json({ error: 'A valid workspace ID is required.' });
   (req as express.Request & { workspaceId?: string }).workspaceId = id;

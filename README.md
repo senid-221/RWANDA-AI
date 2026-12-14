@@ -12,6 +12,8 @@ An AI-powered development workspace designed around the needs of Rwanda and the 
 - File edits are never applied by the model directly: users must approve or reject each proposal.
 - Explicit editor save and user-triggered file creation.
 - Express API with request validation, rate limiting, CORS and security headers.
+- Optional Neon/PostgreSQL persistence for workspace files.
+- E2B isolated cloud terminal with a command allowlist, workspace file sync and execution timeouts.
 
 ## Local development
 
@@ -41,7 +43,7 @@ Official references:
 
 - Build command: `npm install && npm run build`
 - Start command: `npm start`
-- Add `GEMINI_API_KEY`, `GEMINI_MODEL` and `CORS_ORIGIN` as Render environment variables.
+- Add `GEMINI_API_KEY`, `GEMINI_MODEL`, `CORS_ORIGIN`, `DATABASE_URL` (Neon connection string) and `E2B_API_KEY` (E2B sandbox key) as Render environment variables. Neon and E2B are required for persistent storage and the isolated terminal respectively.
 - Express serves the built frontend from `dist` and exposes the API under `/api`.
 
 ## API routes
@@ -54,19 +56,21 @@ Official references:
 - `PUT /api/workspace/file` — save editor contents.
 - `POST /api/workspace/approve` — approve and apply a proposed file write.
 - `POST /api/workspace/reject` — reject a proposed file write.
+- `POST /api/workspace/run` — run an allowlisted command inside an E2B isolated cloud sandbox.
 
 ## Safety and current limitations
 
 - The Gemini model can only call the three declared workspace tools. It cannot run shell commands or access arbitrary files.
 - File writes requested by the model are staged as proposals and require explicit user approval.
-- Workspace content and proposals currently live in server memory and are lost when the server restarts or redeploys.
+- Workspace files persist in PostgreSQL when `DATABASE_URL` is configured; without it they remain in server memory.
+- Pending AI proposals and live E2B sandbox sessions are temporary and reset when the server restarts or the sandbox expires.
 - The workspace is a prototype, not yet a production multi-user environment. Authentication, durable per-user storage, audit history, and stronger tenant isolation must be implemented before handling private or sensitive projects.
-- There is no real shell/terminal execution yet. Do not treat the activity panel as a command shell.
+- The terminal executes only a restricted command allowlist inside E2B cloud sandboxes. It is not a host-server shell; package scripts and user code still require review.
 - GitHub repository write access, deployment automation, and external integrations are planned but not enabled.
 
 ## Roadmap
 
-1. Authentication and persistent per-user workspaces (PostgreSQL).
+1. Authentication and verified per-user workspace ownership (PostgreSQL).
 2. Isolated disposable execution sandbox with command allowlists and time/resource limits.
 3. GitHub integration with explicit confirmation before pushes or pull requests.
 4. Test, lint and diagnostics tools.

@@ -230,6 +230,10 @@ app.post('/api/modules/glimmer/chat',async(req,res)=>{
     await db!.query('INSERT INTO module_chat_messages(id,user_id,module,role,content) VALUES($1,$2,$3,$4,$5),($6,$2,$3,$7,$8)',[randomUUID(),user.id,'glimmer','user',message,randomUUID(),'assistant',reply]);\n    return res.json({reply,mode:'planning-only',provider:'Gemini'});
   }catch(e){return res.status(502).json({error:e instanceof Error?e.message:'Glimmer request failed.'});}
 });
+app.get('/api/modules/cart',async(req,res)=>{
+  try{const user=await moduleUser(req,res);if(!user)return;const r=await db!.query("SELECT id,status,created_at,updated_at FROM module_carts WHERE user_id=$1 AND status='active' ORDER BY updated_at DESC LIMIT 20",[user.id]);return res.json({carts:r.rows});}
+  catch{return res.status(503).json({error:'Could not list carts.'});}
+});
 app.post('/api/modules/cart',async(req,res)=>{
   try{const user=await moduleUser(req,res);if(!user)return;await ensureDatabase();const id=randomUUID();await db!.query("INSERT INTO module_carts(id,user_id) VALUES($1,$2)",[id,user.id]);return res.status(201).json(await cartPayload(id,user.id));}
   catch(e){return res.status(503).json({error:e instanceof Error?e.message:'Could not create cart.'});}

@@ -21,7 +21,7 @@ const sandboxes = new Map<string, { sandbox: InstanceType<typeof Sandbox>; expir
 let dbReady: Promise<void> | null = null;
 async function ensureDatabase() {
   if (!db) return;
-  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path)); CREATE TABLE IF NOT EXISTS module_carts (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS module_cart_items (id UUID PRIMARY KEY, cart_id UUID NOT NULL REFERENCES module_carts(id) ON DELETE CASCADE, product_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price NUMERIC(12,2) NOT NULL CHECK(unit_price > 0), added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(cart_id, product_id)); CREATE TABLE IF NOT EXISTS module_assets (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, filename TEXT NOT NULL, stored_path TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'uploaded', output_path TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_assets_user_idx ON module_assets(user_id, created_at DESC); CREATE TABLE IF NOT EXISTS module_chat_messages (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, module TEXT NOT NULL CHECK(module IN ('mindmates','glimmer')), role TEXT NOT NULL CHECK(role IN ('user','assistant')), content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_chat_history_idx ON module_chat_messages(user_id,module,created_at)"); })();
+  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path)); CREATE TABLE IF NOT EXISTS module_carts (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS module_cart_items (id UUID PRIMARY KEY, cart_id UUID NOT NULL REFERENCES module_carts(id) ON DELETE CASCADE, product_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price NUMERIC(12,2) NOT NULL CHECK(unit_price > 0), added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(cart_id, product_id)); CREATE TABLE IF NOT EXISTS module_assets (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, filename TEXT NOT NULL, stored_path TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'uploaded', output_path TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_assets_user_idx ON module_assets(user_id, created_at DESC); CREATE TABLE IF NOT EXISTS module_chat_messages (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, module TEXT NOT NULL CHECK(module IN ('mindmates','glimmer')), role TEXT NOT NULL CHECK(role IN ('user','assistant')), content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_chat_history_idx ON module_chat_messages(user_id,module,created_at); CREATE TABLE IF NOT EXISTS mindmates_knowledge (id UUID PRIMARY KEY, document_id UUID NOT NULL, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, title TEXT NOT NULL, chunk_index INTEGER NOT NULL, content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS mindmates_knowledge_user_idx ON mindmates_knowledge(user_id,document_id); CREATE INDEX IF NOT EXISTS mindmates_knowledge_search_idx ON mindmates_knowledge USING GIN (to_tsvector('simple', content))"); })();
   await dbReady;
 }
 async function persistFile(workspaceId: string, path: string, content: string) {
@@ -202,12 +202,51 @@ async function moduleGeminiReply(message: string, systemInstruction: string) {
   const output=[...(data.steps||[])].reverse().find((step:any)=>step.type==='model_output');
   return output?.content?.filter((part:any)=>part.type==='text').map((part:any)=>part.text||'').join('\n') || 'Nta gisubizo cyabonetse.';
 }
+app.get('/api/modules/mindmates/knowledge',async(req,res)=>{
+  try{
+    const user=await moduleUser(req,res);if(!user)return;
+    const r=await db!.query('SELECT document_id AS id,title,COUNT(*)::int AS chunks,MIN(created_at) AS created_at FROM mindmates_knowledge WHERE user_id=$1 GROUP BY document_id,title ORDER BY MIN(created_at) DESC LIMIT 100',[user.id]);
+    return res.json({documents:r.rows});
+  }catch{return res.status(503).json({error:'MindMates knowledge base is unavailable.'});}
+});
+app.post('/api/modules/mindmates/knowledge',async(req,res)=>{
+  try{
+    const user=await moduleUser(req,res);if(!user)return;
+    const title=typeof req.body?.title==='string'?req.body.title.trim():'';
+    const content=typeof req.body?.content==='string'?req.body.content.trim():'';
+    if(!title||title.length>180||!content||content.length>100000)return res.status(400).json({error:'Provide a title (max 180 characters) and text (max 100,000 characters).'});
+    const docId=randomUUID();const chunkSize=1400;const overlap=180;let index=0;
+    for(let start=0;start<content.length;start+=chunkSize-overlap){
+      const chunk=content.slice(start,start+chunkSize).trim();if(!chunk)continue;
+      await db!.query('INSERT INTO mindmates_knowledge(id,document_id,user_id,title,chunk_index,content) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),docId,user.id,title,index++,chunk]);
+    }
+    return res.status(201).json({id:docId,title,chunks:index});
+  }catch(e){return res.status(503).json({error:e instanceof Error?e.message:'Could not add knowledge document.'});}
+});
+app.delete('/api/modules/mindmates/knowledge/:id',async(req,res)=>{
+  try{
+    const user=await moduleUser(req,res);if(!user)return;
+    const r=await db!.query('DELETE FROM mindmates_knowledge WHERE document_id=$1 AND user_id=$2 RETURNING document_id',[req.params.id,user.id]);
+    if(!r.rowCount)return res.status(404).json({error:'Knowledge document not found.'});
+    return res.json({deleted:true});
+  }catch{return res.status(503).json({error:'Could not delete knowledge document.'});}
+});
+async function retrieveMindmatesKnowledge(userId:string,question:string){
+  const terms=question.trim().split(/\\s+/).filter(Boolean).slice(0,12).join(' ');
+  if(!terms)return [];
+  const r=await db!.query("SELECT title,content,ts_rank(to_tsvector('simple',content),plainto_tsquery('simple',$2)) AS score FROM mindmates_knowledge WHERE user_id=$1 AND to_tsvector('simple',content) @@ plainto_tsquery('simple',$2) ORDER BY score DESC LIMIT 5",[userId,terms]);
+  if(r.rows.length)return r.rows;
+  const keyword=question.trim().slice(0,70);
+  if(keyword.length<3)return [];
+  const fallback=await db!.query('SELECT title,content,0 AS score FROM mindmates_knowledge WHERE user_id=$1 AND content ILIKE $2 ORDER BY created_at DESC LIMIT 3',[userId,'%'+keyword+'%']);
+  return fallback.rows;
+}
 app.post('/api/modules/mindmates/chat',async(req,res)=>{
   try {
     const user=await moduleUser(req,res);if(!user)return;
     const message=req.body?.message;
     if(typeof message!=='string'||!message.trim()||message.length>8000)return res.status(400).json({error:'Message must be between 1 and 8,000 characters.'});
-    const reply=await moduleGeminiReply(message,[
+    const knowledge=await retrieveMindmatesKnowledge(user.id,message);\n    const context=knowledge.length?'\\n\\nRelevant user knowledge (use only if relevant; distinguish supplied facts from general guidance):\\n'+knowledge.map((item:any)=>'['+item.title+']\\n'+item.content).join('\\n\\n'):'\\n\\nNo matching personal knowledge documents were found.';\n    const reply=await moduleGeminiReply(message+context,[
       'You are MindMates, a warm and careful emotional-support companion. Match the user language, including Kinyarwanda, English, or French.',
       'Listen empathetically, keep answers concise, and use gentle CBT-inspired reflection without diagnosing, prescribing, or claiming to be a licensed therapist.',
       'If the user may be in immediate danger or expresses self-harm/suicide intent, prioritize immediate safety: encourage contacting local emergency services, going to the nearest hospital, and reaching a trusted person now. Ask whether they are in immediate danger. Do not provide unsupported hotline numbers.',

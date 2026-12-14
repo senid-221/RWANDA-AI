@@ -44,9 +44,22 @@ Official references:
 
 - Build command: `npm install && npm run build`
 - Start command: `npm start`
-- Add `GEMINI_API_KEY`, `GEMINI_MODEL`, `CORS_ORIGIN`, `DATABASE_URL` (Neon connection string), `E2B_API_KEY` (E2B sandbox key), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` as Render environment variables.
+- Add `GEMINI_API_KEY`, `GEMINI_MODEL`, `CORS_ORIGIN`, `DATABASE_URL` (Neon connection string), `E2B_API_KEY` (E2B sandbox key), `ZHIPU_API_KEY` (NovelTTS provider key), `MODULE_UPLOAD_DIR` (optional temporary video upload directory), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` as Render environment variables.
 - In Google Cloud Console, configure an OAuth 2.0 Web application client. Add the exact `GOOGLE_REDIRECT_URI` value to Authorized redirect URIs. Neon and E2B are required for persistent storage and the isolated terminal respectively.
 - Express serves the built frontend from `dist` and exposes the API under `/api`.
+
+## Integrated HelloQoder modules
+
+The authenticated Modules workspace brings six HelloQoder capabilities into the existing Rwanda AI Studio account and navigation:
+
+- **MindMates** — Gemini emotional-support companion with cautious, non-diagnostic guidance and crisis-aware responses.
+- **Glimmer** — Gemini task-planning agent. The original desktop automation code requires a local desktop runtime; the hosted module explicitly operates in planning-only mode until that separate trusted desktop agent is connected.
+- **BatchClip** — authenticated video upload and asset listing. Uploads are temporary on Render; video transcoding requires FFmpeg to be installed in the deployment image.
+- **CartService** — Neon-backed, per-user shopping carts and item management.
+- **NovelTTS** — Zhipu GLM-TTS audio generation through a server-side provider key.
+- **EPUB Tools** — server-side EPUB spine extraction and chapter detection, with a 15 MB upload limit.
+
+Set `ZHIPU_API_KEY` for NovelTTS. `MODULE_UPLOAD_DIR` defaults to `/tmp/rwanda-ai-batchclip`. Do not commit provider credentials. Video uploads on Render's local filesystem are ephemeral; use object storage before production use. The integrated EPUB converter returns extracted text and chapter metadata; it does not yet export a downloadable ZIP of chapter files. The original projects' desktop GUI automation, full BatchClip editing timeline, voice cloning, and .NET-specific workflows remain separate runtime work and are not represented as complete hosted features.
 
 ## API routes
 
@@ -61,7 +74,7 @@ Official references:
 - `PUT /api/workspace/file` — save editor contents.
 - `POST /api/workspace/approve` — approve and apply a proposed file write.
 - `POST /api/workspace/reject` — reject a proposed file write.
-- `POST /api/workspace/run` — run an allowlisted command inside an E2B isolated cloud sandbox.
+- `POST /api/workspace/run` — run an allowlisted command inside an E2B isolated cloud sandbox.\n- `GET /api/modules/status` — provider readiness for the integrated modules.\n- `POST /api/modules/mindmates/chat` and `/api/modules/glimmer/chat` — authenticated Gemini-powered module chat/task planning.\n- `POST /api/modules/cart`, `GET /api/modules/cart/:id`, `POST /api/modules/cart/:id/items`, `DELETE /api/modules/cart/:cartId/items/:itemId` — per-user cart management.\n- `POST /api/modules/epub/convert` — EPUB extraction and chapter detection.\n- `POST /api/modules/tts` — Zhipu GLM-TTS audio generation.\n- `POST /api/modules/batchclip/upload`, `GET /api/modules/batchclip/assets`, `POST /api/modules/batchclip/:id/process` — video upload, listing and optional FFmpeg transcode.
 
 ## Safety and current limitations
 

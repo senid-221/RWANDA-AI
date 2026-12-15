@@ -67,11 +67,12 @@ async function currentUser(req: express.Request) {
 app.get('/api/auth/me', async (req, res) => {
   try {
     const user = await currentUser(req);
-    if (!user) return res.json({ authenticated: false, googleConfigured: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) });
-    return res.json({ authenticated: true, user: { id: user.id, email: user.email, name: user.name, picture: user.picture }, googleConfigured: true });
+    if (!user) return res.json({ authenticated: false, googleConfigured: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET), databaseConfigured: Boolean(db), authReady: Boolean(db && process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) });
+    return res.json({ authenticated: true, user: { id: user.id, email: user.email, name: user.name, picture: user.picture }, googleConfigured: true, databaseConfigured: true, authReady: true });
   } catch { return res.status(503).json({ error: 'Authentication storage is unavailable.' }); }
 });
 app.get('/api/auth/google', (_req, res) => {
+  if (!db) return res.status(503).send('Google sign-in is not ready: configure DATABASE_URL with your Neon PostgreSQL connection string in Render.');
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId || !process.env.GOOGLE_CLIENT_SECRET) return res.status(503).send('Google sign-in is not configured. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.');
   const redirectUri = process.env.GOOGLE_REDIRECT_URI || (process.env.RENDER_EXTERNAL_URL ? process.env.RENDER_EXTERNAL_URL + '/api/auth/google/callback' : '');

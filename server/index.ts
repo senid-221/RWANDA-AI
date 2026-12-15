@@ -10,7 +10,7 @@ import JSZip from 'jszip';
 import multer from 'multer';
 import pdfParse from 'pdf-parse';
 import mammoth from 'mammoth';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { Sandbox } from 'e2b';
 
@@ -825,11 +825,30 @@ app.post('/api/agent/run', async (req, res) => {
   }
 });
 
-app.use(express.static(resolve(process.cwd(), 'dist')));
-app.get('*', (_req, res, next) => res.sendFile(resolve(process.cwd(), 'dist', 'index.html'), error => { if (error) next(error); }));
+const distDir = resolve(process.cwd(), 'dist');
+const distAssetsDir = resolve(distDir, 'assets');
+
+// Serve Vite's hashed production bundles explicitly before the SPA fallback.
+// Missing JS/CSS must return a real 404, never index.html with the wrong MIME type.
+app.use('/assets', express.static(distAssetsDir, {
+  fallthrough: true,
+  immutable: true,
+  maxAge: '1y',
+  index: false,
+}));
+app.use('/assets', (_req, res) => res.status(404).type('text/plain').send('Frontend asset not found.'));
+app.use(express.static(distDir, { index: false, fallthrough: true }));
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'API route not found.' });
+  if (!req.accepts('html')) return res.status(404).type('text/plain').send('Resource not found.');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.sendFile(resolve(distDir, 'index.html'), error => { if (error) next(error); });
+});
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof Error && error.message === 'Origin not allowed by CORS') return res.status(403).json({ error: 'Origin not allowed.' });
-  console.error('API error:', error instanceof Error ? error.message : error);
-  return res.status(500).json({ error: 'Unexpected server error.' });
+  const status = typeof error === 'object' && error !== null && 'status' in error && typeof (error as {status?: unknown}).status === 'number'
+    ? (error as {status: number}).status : 500;
+  console.error('API/static error:', error instanceof Error ? error.message : error);
+  return res.status(status === 404 ? 404 : 500).type('text/plain').send(status === 404 ? 'Requested file was not found.' : 'Unexpected server error.');
 });
 app.listen(port, '0.0.0.0', () => console.log('Rwanda AI Agent API listening on port ' + port + ' with Gemini ' + GEMINI_MODEL));

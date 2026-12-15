@@ -35,6 +35,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [googleConfigured, setGoogleConfigured] = useState(false);
+  const [databaseConfigured, setDatabaseConfigured] = useState(false);
   const [interactionId, setInteractionId] = useState<string | null>(null);
   const [workspaceId] = useState(() => {
     const key = 'rwanda-ai-workspace-id';
@@ -69,6 +70,7 @@ export default function App() {
     fetch('/api/health').then(r => r.json()).then(data => setAiConfigured(Boolean(data.aiConfigured))).catch(() => setAiConfigured(false));
     fetch('/api/auth/me').then(r => r.json()).then(data => {
       setGoogleConfigured(Boolean(data.googleConfigured));
+      setDatabaseConfigured(Boolean(data.databaseConfigured));
       if (data.authenticated && data.user) setAuthUser(data.user);
     }).catch(() => {}).finally(() => setAuthLoading(false));
   }, []);
@@ -161,7 +163,7 @@ export default function App() {
   }
 
   if (authLoading) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark"><Sparkles size={20}/></div><h1>RWANDA<span>.AI</span></h1><p>Preparing your secure workspace…</p></div></div>;
-  if (!authUser) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark"><Sparkles size={20}/></div><span className="build-tag">RWANDA AI STUDIO</span><h1>Build your next idea<span>.</span></h1><p>Injira ukoresheje konti ya Google kugira ngo ubike imishinga yawe kandi uyikoreshe aho uri hose.</p>{googleConfigured ? <a className="google-signin" href="/api/auth/google"><span className="google-g">G</span> Continue with Google</a> : <div className="auth-warning">Google sign-in irategurwa. Ongeraho GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET na DATABASE_URL muri server environment.</div>}<small>Workspace yawe ibikwa kuri konti yawe. Abandi ntibashobora kuyigeraho.</small></div></div>;
+  if (!authUser) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark"><Sparkles size={20}/></div><span className="build-tag">RWANDA AI STUDIO</span><h1>Murakaza neza<span>.</span></h1><p>Injira ukoresheje konti ya Google kugira ngo ubike imishinga yawe kandi uyikoreshe aho uri hose.</p>{googleConfigured && databaseConfigured ? <a className="google-signin" href="/api/auth/google"><span className="google-g">G</span> Continue with Google</a> : <div className="auth-warning">{!googleConfigured ? 'Google OAuth ntirategurwa. Shyiraho GOOGLE_CLIENT_ID na GOOGLE_CLIENT_SECRET muri Render Environment.' : 'Google login ntirakora: shyiraho DATABASE_URL ya Neon PostgreSQL muri Render Environment, hanyuma wongere ugerageze.'}</div>}<small>Konti yawe irinzwe. Imishinga yawe ibikwa muri database yawe bwite.</small></div></div>;
   if (showModules) return <Modules onBack={() => setShowModules(false)} />;
 
   return <div className="studio-shell">

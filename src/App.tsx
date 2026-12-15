@@ -38,9 +38,27 @@ export default function App() {
   const [interactionId, setInteractionId] = useState<string | null>(null);
   const [workspaceId] = useState(() => {
     const key = 'rwanda-ai-workspace-id';
-    let id = window.localStorage.getItem(key);
-    if (!id) { id = window.crypto.randomUUID(); window.localStorage.setItem(key, id); }
-    return id;
+    const createId = () => {
+      try {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+          return window.crypto.randomUUID();
+        }
+      } catch { /* Use the compatibility fallback below. */ }
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+        const random = Math.random() * 16 | 0;
+        return (char === 'x' ? random : (random & 0x3 | 0x8)).toString(16);
+      });
+    };
+    try {
+      const stored = window.localStorage.getItem(key);
+      if (stored && /^[0-9a-f-]{36}$/i.test(stored)) return stored;
+      const id = createId();
+      window.localStorage.setItem(key, id);
+      return id;
+    } catch {
+      // Private browsing or restricted storage must not prevent the app from rendering.
+      return createId();
+    }
   });
   const [workspaceFiles, setWorkspaceFiles] = useState<string[]>(['main.ts', 'README.md']);
   const [proposals, setProposals] = useState<Proposal[]>([]);

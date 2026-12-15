@@ -52,8 +52,13 @@ Official references:
 
 The authenticated Modules workspace brings six HelloQoder capabilities into the existing Rwanda AI Studio account and navigation:
 
+verify/mindmates-neon-memory
 - **MindMates** — Gemini emotional-support companion with cautious, non-diagnostic guidance and crisis-aware responses. Includes Neon-backed, per-account long-term memory extraction, vector retrieval when pgvector is available (keyword fallback otherwise), session summaries, and user controls to review or clear saved memories. Includes a per-account Neon knowledge base: documents are split into overlapping chunks and retrieved with Gemini embeddings (`gemini-embedding-001`) with Neon pgvector cosine similarity when the vector extension is available; PostgreSQL full-text search remains the fallback. New documents are embedded during ingestion when semantic search is available. Add documents from the MindMates module; each account can only access its own sources.
 - **Glimmer** — Gemini task-planning agent. The original desktop automation code requires a local desktop runtime; the hosted module explicitly operates in planning-only mode until that separate trusted desktop agent is connected.
+=======
+- **MindMates** — Gemini emotional-support companion with cautious, non-diagnostic guidance and crisis-aware responses. Includes a per-account Neon knowledge base: documents are split into overlapping chunks and retrieved with Gemini embeddings (`gemini-embedding-001`) with Neon pgvector cosine similarity when the vector extension is available; PostgreSQL full-text search remains the fallback. New documents are embedded during ingestion when semantic search is available. Add documents from the MindMates module; each account can only access its own sources.
+- **Glimmer** — Windows local desktop agent based on the uploaded Glimmer workflow. A signed-in user generates a one-time pairing code in the dashboard, pairs the Windows runner, submits desktop tasks, and receives action history plus a final screenshot. The local runner makes outbound HTTPS polling requests; no inbound PC port is exposed. The older `/api/modules/glimmer/chat` endpoint remains planning-only.
+main
 - **BatchClip** — authenticated video upload and asset listing. Uploads are temporary on Render; video transcoding requires FFmpeg to be installed in the deployment image.
 - **CartService** — Neon-backed, per-user shopping carts and item management.
 - **NovelTTS** — Zhipu GLM-TTS audio generation through a server-side provider key.
@@ -75,7 +80,12 @@ Set `ZHIPU_API_KEY` for NovelTTS. `MODULE_UPLOAD_DIR` defaults to `/tmp/rwanda-a
 - `POST /api/workspace/approve` — approve and apply a proposed file write.
 - `POST /api/workspace/reject` — reject a proposed file write.
 - `POST /api/workspace/run` — run an allowlisted command inside an E2B isolated cloud sandbox.\n- `GET /api/modules/status` — provider readiness for the integrated modules.\n- `POST /api/modules/mindmates/chat` and `/api/modules/glimmer/chat` — authenticated Gemini-powered module chat/task planning.
+verify/mindmates-neon-memory
 - `GET /api/modules/mindmates/memory`, `DELETE /api/modules/mindmates/memory`, and `POST /api/modules/mindmates/memory/session` — per-account memory review, deletion, and session-summary storage.\n- `GET/POST /api/modules/cart`, `GET /api/modules/cart/:id`, `POST /api/modules/cart/:id/items`, `PATCH /api/modules/cart/:cartId/items/:itemId`, `DELETE /api/modules/cart/:cartId/items/:itemId`, and cart clear/merge routes — per-user cart management.\n- `POST /api/modules/epub/convert` — EPUB extraction and chapter detection.\n- `POST /api/modules/tts` — Zhipu GLM-TTS audio generation.\n- `POST /api/modules/batchclip/upload`, `GET /api/modules/batchclip/assets`, `POST /api/modules/batchclip/:id/process` — video upload, listing and optional FFmpeg transcode.
+=======
+- `POST /api/modules/glimmer/pair-code`, `GET /api/modules/glimmer/devices`, `DELETE /api/modules/glimmer/devices/:id`, `POST /api/modules/glimmer/tasks`, `GET /api/modules/glimmer/tasks` — signed-in user device pairing and desktop task management.
+- `POST /api/glimmer/device/pair`, `GET /api/glimmer/device/next-task`, `POST /api/glimmer/device/tasks/:id/result` — Windows runner pairing, outbound task polling, and result upload using a revocable device bearer token.\n- `GET/POST /api/modules/cart`, `GET /api/modules/cart/:id`, `POST /api/modules/cart/:id/items`, `PATCH /api/modules/cart/:cartId/items/:itemId`, `DELETE /api/modules/cart/:cartId/items/:itemId`, and cart clear/merge routes — per-user cart management.\n- `POST /api/modules/epub/convert` — EPUB extraction and chapter detection.\n- `POST /api/modules/tts` — Zhipu GLM-TTS audio generation.\n- `POST /api/modules/batchclip/upload`, `GET /api/modules/batchclip/assets`, `POST /api/modules/batchclip/:id/process` — video upload, listing and optional FFmpeg transcode.
+ main
 
 ## Safety and current limitations
 
@@ -102,3 +112,8 @@ Set `ZHIPU_API_KEY` for NovelTTS. `MODULE_UPLOAD_DIR` defaults to `/tmp/rwanda-a
 ### MindMates document ingestion
 
 MindMates Knowledge Base accepts plain text plus PDF, DOCX, and TXT uploads (12 MB maximum per file). The server extracts readable text, splits it into overlapping chunks, and stores it in the signed-in user's Neon knowledge base. When Gemini embeddings and Neon pgvector are available, chunks are embedded for semantic retrieval; otherwise the existing PostgreSQL full-text/keyword fallback is used. Scanned PDFs without an OCR text layer are not processed.
+
+
+## Glimmer Windows local runtime
+
+The repository includes `glimmer-windows/`, a Windows-only desktop runner based on the uploaded Glimmer workflow. It captures the local screen, sends the screenshot and task context to Gemini Vision through Google's OpenAI-compatible API, executes bounded mouse/keyboard/browser actions, and verifies the screen after each step. The Gemini key and paired-device token stay in the local `.env` file; never commit that file. The dashboard issues one-time pairing codes (10-minute expiry), stores only hashed device tokens in Neon, supports device revocation, and queues tasks per signed-in account. The Windows agent polls outbound over HTTPS and sends its action history and final screenshot back. No inbound port is opened on the PC. See [glimmer-windows/README.md](glimmer-windows/README.md) for setup and safety instructions. The end-to-end round trip still requires testing on a real Windows PC.

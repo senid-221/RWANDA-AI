@@ -10,7 +10,7 @@ import JSZip from 'jszip';
 import multer from 'multer';
 import pdfParse from 'pdf-parse';
 import mammoth from 'mammoth';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { Sandbox } from 'e2b';
 
@@ -23,7 +23,7 @@ const sandboxes = new Map<string, { sandbox: InstanceType<typeof Sandbox>; expir
 let dbReady: Promise<void> | null = null;
 async function ensureDatabase() {
   if (!db) return;
-  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path)); CREATE TABLE IF NOT EXISTS module_carts (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS module_cart_items (id UUID PRIMARY KEY, cart_id UUID NOT NULL REFERENCES module_carts(id) ON DELETE CASCADE, product_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price NUMERIC(12,2) NOT NULL CHECK(unit_price > 0), added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(cart_id, product_id)); CREATE TABLE IF NOT EXISTS module_assets (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, filename TEXT NOT NULL, stored_path TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'uploaded', output_path TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_assets_user_idx ON module_assets(user_id, created_at DESC); CREATE TABLE IF NOT EXISTS module_chat_messages (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, module TEXT NOT NULL CHECK(module IN ('mindmates','glimmer')), role TEXT NOT NULL CHECK(role IN ('user','assistant')), content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_chat_history_idx ON module_chat_messages(user_id,module,created_at); CREATE TABLE IF NOT EXISTS mindmates_memories (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, memory_type TEXT NOT NULL CHECK(memory_type IN ('emotion','event','concern','relationship','coping','goal','insight','summary')), content TEXT NOT NULL, importance REAL NOT NULL DEFAULT 0.5 CHECK(importance >= 0 AND importance <= 1), emotion_valence REAL CHECK(emotion_valence >= -1 AND emotion_valence <= 1), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_accessed TIMESTAMPTZ NOT NULL DEFAULT NOW(), access_count INTEGER NOT NULL DEFAULT 0); CREATE INDEX IF NOT EXISTS mindmates_memories_user_idx ON mindmates_memories(user_id,importance DESC,last_accessed DESC); CREATE INDEX IF NOT EXISTS mindmates_memories_search_idx ON mindmates_memories USING GIN (to_tsvector('simple', content)); CREATE TABLE IF NOT EXISTS mindmates_knowledge (id UUID PRIMARY KEY, document_id UUID NOT NULL, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, title TEXT NOT NULL, chunk_index INTEGER NOT NULL, content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS mindmates_knowledge_user_idx ON mindmates_knowledge(user_id,document_id); CREATE INDEX IF NOT EXISTS mindmates_knowledge_search_idx ON mindmates_knowledge USING GIN (to_tsvector('simple', content)); try { await db.query('CREATE EXTENSION IF NOT EXISTS vector'); await db.query('ALTER TABLE mindmates_knowledge ADD COLUMN IF NOT EXISTS embedding vector(768)'); await db.query('CREATE INDEX IF NOT EXISTS mindmates_knowledge_embedding_idx ON mindmates_knowledge USING hnsw (embedding vector_cosine_ops)'); await db.query('ALTER TABLE mindmates_memories ADD COLUMN IF NOT EXISTS embedding vector(768)'); await db.query('CREATE INDEX IF NOT EXISTS mindmates_memories_embedding_idx ON mindmates_memories USING hnsw (embedding vector_cosine_ops)'); mindmatesVectorReady=true; } catch (error) { console.warn('MindMates vector search unavailable; using full-text retrieval:', error instanceof Error ? error.message : 'unknown'); }"); })();
+  if (!dbReady) dbReady = (async () => { await db.query("CREATE TABLE IF NOT EXISTS app_users (id UUID PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, picture TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS user_workspaces (workspace_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS user_workspaces_user_idx ON user_workspaces(user_id); CREATE TABLE IF NOT EXISTS workspace_files (workspace_id UUID NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (workspace_id, path)); CREATE TABLE IF NOT EXISTS module_carts (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS module_cart_items (id UUID PRIMARY KEY, cart_id UUID NOT NULL REFERENCES module_carts(id) ON DELETE CASCADE, product_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0), unit_price NUMERIC(12,2) NOT NULL CHECK(unit_price > 0), added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(cart_id, product_id)); CREATE TABLE IF NOT EXISTS module_assets (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, filename TEXT NOT NULL, stored_path TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'uploaded', output_path TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_assets_user_idx ON module_assets(user_id, created_at DESC); CREATE TABLE IF NOT EXISTS module_chat_messages (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, module TEXT NOT NULL CHECK(module IN ('mindmates','glimmer')), role TEXT NOT NULL CHECK(role IN ('user','assistant')), content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS module_chat_history_idx ON module_chat_messages(user_id,module,created_at); CREATE TABLE IF NOT EXISTS glimmer_pair_codes (code_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL, consumed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS glimmer_devices (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, name TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL, last_seen_at TIMESTAMPTZ, revoked_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS glimmer_devices_user_idx ON glimmer_devices(user_id, created_at DESC); CREATE TABLE IF NOT EXISTS glimmer_tasks (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, device_id UUID NOT NULL REFERENCES glimmer_devices(id) ON DELETE CASCADE, task TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','completed','failed')), result JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), claimed_at TIMESTAMPTZ, completed_at TIMESTAMPTZ); CREATE INDEX IF NOT EXISTS glimmer_tasks_device_idx ON glimmer_tasks(device_id,status,created_at); CREATE TABLE IF NOT EXISTS mindmates_memories (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, memory_type TEXT NOT NULL CHECK(memory_type IN ('emotion','event','concern','relationship','coping','goal','insight','summary')), content TEXT NOT NULL, importance REAL NOT NULL DEFAULT 0.5 CHECK(importance >= 0 AND importance <= 1), emotion_valence REAL CHECK(emotion_valence >= -1 AND emotion_valence <= 1), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_accessed TIMESTAMPTZ NOT NULL DEFAULT NOW(), access_count INTEGER NOT NULL DEFAULT 0); CREATE INDEX IF NOT EXISTS mindmates_memories_user_idx ON mindmates_memories(user_id,importance DESC,last_accessed DESC); CREATE INDEX IF NOT EXISTS mindmates_memories_search_idx ON mindmates_memories USING GIN (to_tsvector('simple', content)); CREATE TABLE IF NOT EXISTS mindmates_knowledge (id UUID PRIMARY KEY, document_id UUID NOT NULL, user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, title TEXT NOT NULL, chunk_index INTEGER NOT NULL, content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE INDEX IF NOT EXISTS mindmates_knowledge_user_idx ON mindmates_knowledge(user_id,document_id); CREATE INDEX IF NOT EXISTS mindmates_knowledge_search_idx ON mindmates_knowledge USING GIN (to_tsvector('simple', content)); try { await db.query('CREATE EXTENSION IF NOT EXISTS vector'); await db.query('ALTER TABLE mindmates_knowledge ADD COLUMN IF NOT EXISTS embedding vector(768)'); await db.query('CREATE INDEX IF NOT EXISTS mindmates_knowledge_embedding_idx ON mindmates_knowledge USING hnsw (embedding vector_cosine_ops)'); await db.query('ALTER TABLE mindmates_memories ADD COLUMN IF NOT EXISTS embedding vector(768)'); await db.query('CREATE INDEX IF NOT EXISTS mindmates_memories_embedding_idx ON mindmates_memories USING hnsw (embedding vector_cosine_ops)'); mindmatesVectorReady=true; } catch (error) { console.warn('MindMates vector search unavailable; using full-text retrieval:', error instanceof Error ? error.message : 'unknown'); }"); })();
   await dbReady;
 }
 async function persistFile(workspaceId: string, path: string, content: string) {
@@ -40,6 +40,8 @@ async function hydrateWorkspace(workspaceId: string) {
 }
 
 const app = express();
+// Render runs the app behind a trusted reverse proxy; use the forwarded client IP for rate limiting.
+app.set('trust proxy', 1);
 function cookieValue(req: express.Request, name: string): string | null {
   const raw = req.headers.cookie || '';
   const part = raw.split(';').map(v => v.trim()).find(v => v.startsWith(name + '='));
@@ -423,6 +425,107 @@ app.post('/api/modules/mindmates/memory/session',async(req,res)=>{
     await saveMindmatesMemory(user.id,'summary',summary,0.6);return res.json({saved:true});
   }catch{return res.status(502).json({error:'Could not save MindMates session summary.'});}
 });
+
+async function glimmerDevice(req: express.Request) {
+  const header = req.header('authorization') || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token || !db) return null;
+  await ensureDatabase();
+  const found = await db.query('SELECT id,user_id,name FROM glimmer_devices WHERE token_hash=$1 AND revoked_at IS NULL', [hashToken(token)]);
+  if (!found.rowCount) return null;
+  await db.query('UPDATE glimmer_devices SET last_seen_at=NOW() WHERE id=$1', [found.rows[0].id]);
+  return found.rows[0] as { id:string; user_id:string; name:string };
+}
+
+app.post('/api/modules/glimmer/pair-code', async (req,res) => {
+  try {
+    const user=await moduleUser(req,res); if(!user)return;
+    const code=randomUUID().replace(/-/g,'').slice(0,8).toUpperCase();
+    await db!.query('UPDATE glimmer_pair_codes SET consumed_at=NOW() WHERE user_id=$1 AND consumed_at IS NULL',[user.id]);
+    await db!.query('INSERT INTO glimmer_pair_codes(code_hash,user_id,expires_at) VALUES($1,$2,NOW()+INTERVAL \'10 minutes\')',[hashToken(code),user.id]);
+    return res.status(201).json({code,expiresInSeconds:600});
+  } catch { return res.status(503).json({error:'Could not create a Glimmer pairing code.'}); }
+});
+app.get('/api/modules/glimmer/devices', async (req,res) => {
+  try {
+    const user=await moduleUser(req,res); if(!user)return;
+    const rows=await db!.query('SELECT id,name,last_seen_at,created_at FROM glimmer_devices WHERE user_id=$1 AND revoked_at IS NULL ORDER BY created_at DESC',[user.id]);
+    return res.json({devices:rows.rows});
+  } catch { return res.status(503).json({error:'Could not load paired Glimmer devices.'}); }
+});
+app.delete('/api/modules/glimmer/devices/:id', async (req,res) => {
+  try {
+    const user=await moduleUser(req,res); if(!user)return;
+    const result=await db!.query('UPDATE glimmer_devices SET revoked_at=NOW() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL RETURNING id',[req.params.id,user.id]);
+    if(!result.rowCount)return res.status(404).json({error:'Paired device not found.'});
+    await db!.query("UPDATE glimmer_tasks SET status='failed',result=jsonb_build_object('error','Device disconnected') WHERE device_id=$1 AND status IN ('queued','running')",[req.params.id]);
+    return res.json({revoked:true});
+  } catch { return res.status(503).json({error:'Could not disconnect the device.'}); }
+});
+app.post('/api/glimmer/device/pair', async (req,res) => {
+  try {
+    const code=typeof req.body?.code==='string'?req.body.code.trim().toUpperCase():'';
+    const name=typeof req.body?.name==='string'?req.body.name.trim().slice(0,80):'Windows PC';
+    if(!/^[A-F0-9]{8}$/.test(code))return res.status(400).json({error:'Enter the 8-character pairing code shown in Rwanda AI.'});
+    await ensureDatabase();
+    const client=await db!.connect();
+    try {
+      await client.query('BEGIN');
+      const pair=await client.query('SELECT user_id FROM glimmer_pair_codes WHERE code_hash=$1 AND consumed_at IS NULL AND expires_at>NOW() FOR UPDATE',[hashToken(code)]);
+      if(!pair.rowCount){await client.query('ROLLBACK');return res.status(400).json({error:'Pairing code is invalid, expired, or already used.'});}
+      const userId=pair.rows[0].user_id;
+      await client.query('UPDATE glimmer_pair_codes SET consumed_at=NOW() WHERE code_hash=$1',[hashToken(code)]);
+      const id=randomUUID(), token=randomUUID()+randomUUID();
+      await client.query('INSERT INTO glimmer_devices(id,user_id,name,token_hash) VALUES($1,$2,$3,$4)',[id,userId,name||'Windows PC',hashToken(token)]);
+      await client.query('COMMIT');
+      return res.status(201).json({deviceId:id,deviceToken:token,name:name||'Windows PC',message:'Device paired. Save this token securely on this PC.'});
+    } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+  } catch { return res.status(503).json({error:'Could not pair this Windows PC.'}); }
+});
+app.get('/api/glimmer/device/next-task', async (req,res) => {
+  const device=await glimmerDevice(req);
+  if(!device)return res.status(401).json({error:'Device token is invalid or revoked.'});
+  const client=await db!.connect();
+  try {
+    await client.query('BEGIN');
+    const task=await client.query("SELECT id,task FROM glimmer_tasks WHERE device_id=$1 AND status='queued' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",[device.id]);
+    if(!task.rowCount){await client.query('COMMIT');return res.json({task:null});}
+    await client.query("UPDATE glimmer_tasks SET status='running',claimed_at=NOW() WHERE id=$1",[task.rows[0].id]);
+    await client.query('COMMIT');
+    return res.json({task:task.rows[0]});
+  } catch { await client.query('ROLLBACK'); return res.status(503).json({error:'Could not fetch the next task.'}); }
+  finally { client.release(); }
+});
+app.post('/api/glimmer/device/tasks/:id/result', async (req,res) => {
+  const device=await glimmerDevice(req);
+  if(!device)return res.status(401).json({error:'Device token is invalid or revoked.'});
+  const status=req.body?.status;
+  const result=req.body?.result;
+  if(!['completed','failed'].includes(status)||!result||typeof result!=='object')return res.status(400).json({error:'A completed/failed status and result object are required.'});
+  const updated=await db!.query("UPDATE glimmer_tasks SET status=$1,result=$2::jsonb,completed_at=NOW() WHERE id=$3 AND device_id=$4 AND status='running' RETURNING id",[status,JSON.stringify(result),req.params.id,device.id]);
+  if(!updated.rowCount)return res.status(404).json({error:'Running task not found for this device.'});
+  return res.json({saved:true});
+});
+app.post('/api/modules/glimmer/tasks', async (req,res) => {
+  try {
+    const user=await moduleUser(req,res); if(!user)return;
+    const deviceId=req.body?.deviceId, task=typeof req.body?.task==='string'?req.body.task.trim():'';
+    if(typeof deviceId!=='string'||!task||task.length>4000)return res.status(400).json({error:'Choose a paired device and enter a task under 4,000 characters.'});
+    const device=await db!.query('SELECT id FROM glimmer_devices WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL',[deviceId,user.id]);
+    if(!device.rowCount)return res.status(404).json({error:'Paired device not found.'});
+    const id=randomUUID();
+    await db!.query('INSERT INTO glimmer_tasks(id,user_id,device_id,task) VALUES($1,$2,$3,$4)',[id,user.id,deviceId,task]);
+    return res.status(201).json({id,status:'queued'});
+  } catch { return res.status(503).json({error:'Could not queue the Glimmer task.'}); }
+});
+app.get('/api/modules/glimmer/tasks', async (req,res) => {
+  try {
+    const user=await moduleUser(req,res); if(!user)return;
+    const rows=await db!.query('SELECT t.id,t.task,t.status,t.result,t.created_at,t.completed_at,d.name AS device_name FROM glimmer_tasks t JOIN glimmer_devices d ON d.id=t.device_id WHERE t.user_id=$1 ORDER BY t.created_at DESC LIMIT 30',[user.id]);
+    return res.json({tasks:rows.rows});
+  } catch { return res.status(503).json({error:'Could not load Glimmer task history.'}); }
+});
+
 app.post('/api/modules/glimmer/chat',async(req,res)=>{
   try {
     const user=await moduleUser(req,res);if(!user)return;
@@ -722,11 +825,30 @@ app.post('/api/agent/run', async (req, res) => {
   }
 });
 
-app.use(express.static(resolve(process.cwd(), 'dist')));
-app.get('*', (_req, res, next) => res.sendFile(resolve(process.cwd(), 'dist', 'index.html'), error => { if (error) next(error); }));
+const distDir = resolve(process.cwd(), 'dist');
+const distAssetsDir = resolve(distDir, 'assets');
+
+// Serve Vite's hashed production bundles explicitly before the SPA fallback.
+// Missing JS/CSS must return a real 404, never index.html with the wrong MIME type.
+app.use('/assets', express.static(distAssetsDir, {
+  fallthrough: true,
+  immutable: true,
+  maxAge: '1y',
+  index: false,
+}));
+app.use('/assets', (_req, res) => res.status(404).type('text/plain').send('Frontend asset not found.'));
+app.use(express.static(distDir, { index: false, fallthrough: true }));
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'API route not found.' });
+  if (!req.accepts('html')) return res.status(404).type('text/plain').send('Resource not found.');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.sendFile(resolve(distDir, 'index.html'), error => { if (error) next(error); });
+});
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof Error && error.message === 'Origin not allowed by CORS') return res.status(403).json({ error: 'Origin not allowed.' });
-  console.error('API error:', error instanceof Error ? error.message : error);
-  return res.status(500).json({ error: 'Unexpected server error.' });
+  const status = typeof error === 'object' && error !== null && 'status' in error && typeof (error as {status?: unknown}).status === 'number'
+    ? (error as {status: number}).status : 500;
+  console.error('API/static error:', error instanceof Error ? error.message : error);
+  return res.status(status === 404 ? 404 : 500).type('text/plain').send(status === 404 ? 'Requested file was not found.' : 'Unexpected server error.');
 });
 app.listen(port, '0.0.0.0', () => console.log('Rwanda AI Agent API listening on port ' + port + ' with Gemini ' + GEMINI_MODEL));

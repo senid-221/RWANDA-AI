@@ -6,15 +6,50 @@
     <meta name="theme-color" content="#100d25" />
     <meta name="description" content="Rwanda AI Studio — build, understand and ship software with AI." />
     <title>Rwanda AI Studio</title>
+    <style>
+      html,body,#root{min-height:100%;margin:0}
+      .startup-screen{min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box;background:#0b0918;color:#eee9fa;font-family:system-ui,sans-serif}
+      .startup-screen h1{margin:0 0 12px;color:#b99aff}
+      .startup-screen p{margin:0;color:#aaa3c1}
+      .startup-screen .startup-detail{margin:14px auto 0;max-width:620px;color:#f0b7b7;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+    </style>
   </head>
   <body>
     <div id="root">
-      <main style="min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;background:#0b0918;color:#eee9fa;font-family:system-ui,sans-serif">
-        <h1 style="margin:0 0 12px;color:#b99aff">RWANDA.AI</h1>
-        <p style="margin:0;color:#aaa3c1">Rwanda AI Studio iri gutangira...</p>
-        <p style="margin:12px 0 0;color:#827b9c;font-size:13px">Niba iyi page igumye aha, JavaScript ntiyatangiriye neza.</p>
+      <main class="startup-screen" id="startup-fallback">
+        <h1>RWANDA.AI</h1>
+        <p>Rwanda AI Studio iri gutangira...</p>
+        <p style="margin-top:12px;color:#827b9c;font-size:13px">Turimo gutegura application.</p>
       </main>
     </div>
+    <script>
+      (function () {
+        var fallback = function (message) {
+          var root = document.getElementById('root');
+          if (!root || !document.getElementById('startup-fallback')) return;
+          var detail = document.createElement('p');
+          detail.className = 'startup-detail';
+          detail.textContent = message;
+          root.querySelector('.startup-screen').appendChild(detail);
+        };
+        window.addEventListener('error', function (event) {
+          if (event && (event.message || event.filename)) {
+            fallback('JavaScript error: ' + (event.message || 'Script failed to load') +
+              (event.filename ? '\\nFile: ' + event.filename : '') +
+              (event.lineno ? '\\nLine: ' + event.lineno : ''));
+          }
+        });
+        window.addEventListener('unhandledrejection', function (event) {
+          var reason = event && event.reason;
+          fallback('Startup promise error: ' + (reason && reason.message ? reason.message : String(reason || 'Unknown error')));
+        });
+        setTimeout(function () {
+          if (document.getElementById('startup-fallback')) {
+            fallback('React ntiyatangije interface mu masegonda 12. Ongera utwohereze screenshot igaragaza ubu butumwa.');
+          }
+        }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

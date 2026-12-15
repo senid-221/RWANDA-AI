@@ -1,6 +1,8 @@
 (function () {
   'use strict';
+  var lastError = '';
   function show(message) {
+    lastError = message;
     var screen = document.getElementById('startup-fallback');
     if (!screen) return;
     var detail = document.getElementById('startup-diagnostic-detail');
@@ -12,20 +14,24 @@
     }
     detail.textContent = message;
   }
+  function inspectResource(url, label) {
+    fetch(url, { cache: 'no-store' }).then(function (response) {
+      return response.text().then(function (body) {
+        var preview = body.slice(0, 240).replace(/\s+/g, ' ');
+        show(label + '\nHTTP: ' + response.status + ' ' + response.statusText +
+          '\nContent-Type: ' + (response.headers.get('content-type') || 'unknown') +
+          '\nFinal URL: ' + response.url +
+          '\nBody begins: ' + preview);
+      });
+    }).catch(function (error) {
+      show(label + '\nFetch failed: ' + (error && error.message ? error.message : String(error)));
+    });
+  }
   window.addEventListener('error', function (event) {
     if (!event) return;
     var target = event.target;
     if (target && target !== window && target.src) {
-      show('JavaScript/CSS resource failed to load:\n' + target.src + '\nTurimo kugenzura HTTP status...');
-      fetch(target.src, { cache: 'no-store' }).then(function (response) {
-        show('Resource HTTP status: ' + response.status + ' ' + response.statusText +
-          '\nContent-Type: ' + (response.headers.get('content-type') || 'unknown') +
-          '\nURL: ' + target.src +
-          '\nNiba status ari 404, bundle ntabwo iri muri dist/assets. Niba ari 5xx, server/deployment ni yo ifite ikibazo.');
-      }).catch(function (error) {
-        show('Browser yananiwe no kugera kuri JavaScript resource.\nURL: ' + target.src +
-          '\nFetch error: ' + (error && error.message ? error.message : String(error)));
-      });
+      inspectResource(target.src, 'Browser yananiwe gufungura resource:\n' + target.src);
       return;
     }
     var message = event.message || 'A frontend script failed.';
@@ -41,24 +47,14 @@
   });
   document.addEventListener('securitypolicyviolation', function (event) {
     show('Browser CSP yahagaritse resource.\nDirective: ' + event.violatedDirective +
-      '\nBlocked: ' + (event.blockedURI || 'unknown'));
+      '\nBlocked: ' + (event.blockedURI || 'unknown') +
+      '\nPolicy: ' + (event.originalPolicy || 'not provided'));
   });
   window.setTimeout(function () {
     if (document.getElementById('startup-fallback')) {
       var module = document.querySelector('script[type="module"][src]');
-      if (module && module.src) {
-        fetch(module.src, { cache: 'no-store' }).then(function (response) {
-          show('React ntiyatangije interface.\nModule HTTP status: ' + response.status +
-            '\nContent-Type: ' + (response.headers.get('content-type') || 'unknown') +
-            '\nURL: ' + module.src);
-        }).catch(function (error) {
-          show('React ntiyatangije interface.\nModule fetch failed: ' +
-            (error && error.message ? error.message : String(error)) +
-            '\nURL: ' + module.src);
-        });
-      } else {
-        show('React ntiyatangije interface. Nta module script yabonetse muri HTML.');
-      }
+      if (module && module.src) inspectResource(module.src, 'React ntiyatangije interface mu masegonda 12. Module response:');
+      else show('React ntiyatangije interface. Nta module script yabonetse muri HTML.');
     }
   }, 12000);
 })();

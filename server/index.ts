@@ -40,6 +40,8 @@ async function hydrateWorkspace(workspaceId: string) {
 }
 
 const app = express();
+// Render runs the app behind a trusted reverse proxy; use the forwarded client IP for rate limiting.
+app.set('trust proxy', 1);
 function cookieValue(req: express.Request, name: string): string | null {
   const raw = req.headers.cookie || '';
   const part = raw.split(';').map(v => v.trim()).find(v => v.startsWith(name + '='));

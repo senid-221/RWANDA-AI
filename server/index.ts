@@ -128,17 +128,7 @@ function validWorkspaceId(value: unknown): value is string {
 function getWorkspace(id: string): Workspace {
   let workspace = workspaces.get(id);
   if (!workspace) {
-    workspace = new Map<string, string>([
-      ['main.ts', '// Murakaza neza muri Rwanda AI Studio\nexport function helloRwanda() {\n  return "Muraho Rwanda! 🇷🇼";\n}\n'],
-      ['README.md', '# Rwanda AI project\n\nA starter application built in Rwanda AI Studio.\n\nRun locally: npm install, npm run dev. Build: npm run build.\n'],
-      ['package.json', JSON.stringify({ name: 'rwanda-ai-project', private: true, version: '1.0.0', type: 'module', scripts: { dev: 'vite --host 0.0.0.0', build: 'tsc -b && vite build', preview: 'vite preview --host 0.0.0.0' }, dependencies: { '@vitejs/plugin-react': '^4.3.4', vite: '^6.0.7', typescript: '~5.6.2', react: '^18.3.1', 'react-dom': '^18.3.1', 'lucide-react': '^0.468.0' } }, null, 2) + '\n'],
-      ['index.html', '<!doctype html>\n<html lang="rw"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>My Rwanda AI App</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>\n'],
-      ['src/main.tsx', 'import React from "react";\nimport ReactDOM from "react-dom/client";\nimport App from "./App";\nimport "./styles.css";\nReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode><App /></React.StrictMode>);\n'],
-      ['src/App.tsx', 'export default function App() { return <main><h1>Muraho Rwanda! 🇷🇼</h1><p>Wahinduye igitekerezo cyawe application yawe ya mbere.</p></main>; }\n'],
-      ['src/styles.css', 'body{margin:0;font-family:system-ui,sans-serif;background:#0b0918;color:#f4f0ff}main{max-width:900px;margin:12vh auto;padding:32px}h1{color:#b99aff}\n'],
-      ['tsconfig.json', JSON.stringify({ compilerOptions: { target: 'ES2020', lib: ['ES2020', 'DOM', 'DOM.Iterable'], module: 'ESNext', skipLibCheck: true, moduleResolution: 'Bundler', allowImportingTsExtensions: true, resolveJsonModule: true, isolatedModules: true, noEmit: true, jsx: 'react-jsx', strict: true }, include: ['src'] }, null, 2) + '\n'],
-      ['vite.config.ts', 'import { defineConfig } from "vite";\nimport react from "@vitejs/plugin-react";\nexport default defineConfig({ plugins: [react()] });\n'],
-    ]);
+    workspace = new Map<string, string>();
     workspaces.set(id, workspace);
     proposals.set(id, new Map());
   }

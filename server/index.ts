@@ -153,7 +153,25 @@ const port = Number(process.env.PORT || 3001);
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map(value => value.trim());
 app.disable('x-powered-by');
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors({ origin(origin, callback) { if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) return callback(null, true); return callback(new Error('Origin not allowed by CORS')); } }));
+// The browser app and API are served from the same Render origin. Do not run
+// the external-origin CORS allowlist over Vite assets: module scripts use CORS
+// mode and would otherwise be rejected even though the asset URL returns 200.
+// Keep CORS enabled only for explicitly configured external API consumers.
+app.use((req, res, next) => {
+  const origin = req.get('origin');
+  const requestHost = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  if (origin) {
+    try {
+      if (new URL(origin).host === requestHost) return next();
+    } catch { /* Let the CORS middleware reject malformed origins. */ }
+  }
+  return cors({
+    origin(value, callback) {
+      if (!value || allowedOrigins.includes('*') || allowedOrigins.includes(value)) return callback(null, true);
+      return callback(new Error('Origin not allowed by CORS'));
+    },
+  })(req, res, next);
+});
 app.use(express.json({ limit: '24mb' }));
 app.use('/api/', rateLimit({ windowMs: 60_000, limit: 45, standardHeaders: 'draft-7', legacyHeaders: false }));
 

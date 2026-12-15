@@ -22,34 +22,7 @@
         <p style="margin-top:12px;color:#827b9c;font-size:13px">Turimo gutegura application.</p>
       </main>
     </div>
-    <script>
-      (function () {
-        var fallback = function (message) {
-          var root = document.getElementById('root');
-          if (!root || !document.getElementById('startup-fallback')) return;
-          var detail = document.createElement('p');
-          detail.className = 'startup-detail';
-          detail.textContent = message;
-          root.querySelector('.startup-screen').appendChild(detail);
-        };
-        window.addEventListener('error', function (event) {
-          if (event && (event.message || event.filename)) {
-            fallback('JavaScript error: ' + (event.message || 'Script failed to load') +
-              (event.filename ? '\\nFile: ' + event.filename : '') +
-              (event.lineno ? '\\nLine: ' + event.lineno : ''));
-          }
-        });
-        window.addEventListener('unhandledrejection', function (event) {
-          var reason = event && event.reason;
-          fallback('Startup promise error: ' + (reason && reason.message ? reason.message : String(reason || 'Unknown error')));
-        });
-        setTimeout(function () {
-          if (document.getElementById('startup-fallback')) {
-            fallback('React ntiyatangije interface mu masegonda 12. Ongera utwohereze screenshot igaragaza ubu butumwa.');
-          }
-        }, 12000);
-      })();
-    </script>
+    <script src="/startup-diagnostics.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

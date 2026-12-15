@@ -2,9 +2,8 @@
   'use strict';
 
   function show(message) {
-    var root = document.getElementById('root');
     var screen = document.getElementById('startup-fallback');
-    if (!root || !screen) return;
+    if (!screen) return;
     var detail = document.getElementById('startup-diagnostic-detail');
     if (!detail) {
       detail = document.createElement('pre');
@@ -15,13 +14,19 @@
     detail.textContent = message;
   }
 
+  // Capture resource errors before deferred/module scripts execute.
   window.addEventListener('error', function (event) {
     if (!event) return;
-    var message = event.message || 'A frontend script failed to load.';
+    var target = event.target;
+    if (target && target !== window && target.src) {
+      show('JavaScript/CSS resource failed to load:\n' + target.src);
+      return;
+    }
+    var message = event.message || 'A frontend script failed.';
     if (event.filename) message += '\nFile: ' + event.filename;
     if (event.lineno) message += '\nLine: ' + event.lineno;
-    show('Frontend startup error:\n' + message);
-  });
+    show('Frontend JavaScript error:\n' + message);
+  }, true);
 
   window.addEventListener('unhandledrejection', function (event) {
     var reason = event && event.reason;
@@ -30,23 +35,21 @@
         reason && reason.message ? reason.message : String(reason || 'Unknown error')));
   });
 
-  window.addEventListener('DOMContentLoaded', function () {
-    var modules = document.querySelectorAll('script[type="module"]');
-    modules.forEach(function (script) {
-      script.addEventListener('error', function () {
-        show('Browser yananiwe gufungura JavaScript module: ' + (script.src || '(module URL missing)'));
-      });
-    });
+  document.addEventListener('securitypolicyviolation', function (event) {
+    show('Browser CSP yahagaritse resource.\nDirective: ' + event.violatedDirective +
+      '\nBlocked: ' + (event.blockedURI || 'unknown') +
+      '\nPolicy: ' + (event.originalPolicy || 'not provided'));
   });
 
   window.setTimeout(function () {
     if (document.getElementById('startup-fallback')) {
       var scripts = Array.prototype.map.call(
         document.querySelectorAll('script[src]'),
-        function (script) { return script.src; }
+        function (script) { return script.src + ' [' + (script.type || 'classic') + ']'; }
       );
-      show('React ntiyatangije interface mu masegonda 12.\nJavaScript files: ' +
-        (scripts.join('\n') || 'Nta JavaScript file yabonetse.'));
+      show('React ntiyatangije interface mu masegonda 12.\nScripts ziri muri page:\n' +
+        (scripts.join('\n') || 'Nta JavaScript file yabonetse.') +
+        '\nNiba nta CSP/resource error ibonetse, reba Render response headers na module loading.');
     }
   }, 12000);
 })();
